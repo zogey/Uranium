@@ -190,6 +190,11 @@ final class BlockMesher {
             return this.paint(x, z, i, column, y, direction, true);
          }
 
+         if (tile.water[i] - tile.ground[i] >= LandBlocks.DARK_FROM) {
+            // At the border one looks at it through real water. Any darker than the flat floor above it, it would look like a hole.
+            return DARK_GROUND << 1;
+         }
+
          BlockState bed = this.topAt(i, y);
          return this.sunken(bed == null ? 0 : this.colors.top(bed, tile.biome[i], tile.blockX(x), tile.blockZ(z)), tile.water[i] - tile.ground[i]) << 1;
       } else {
@@ -238,7 +243,8 @@ final class BlockMesher {
          boolean deep = wet != null && (wet.getBlock() instanceof LiquidBlock ? !wet.is(Blocks.WATER) : tile.simple[i]);
          block = wet != null && (deep || y == this.waterAt(i, y)) ? wet : Blocks.WATER.defaultBlockState();
          BlockState below = tile.snow[i] && !this.isBelow(i, y) ? Blocks.SNOW.defaultBlockState() : this.topAt(i, y);
-         int depth = below == null ? 64 : Math.max(1, this.waterAt(i, y) - this.groundAt(i, y));
+         // From the side one looks through one block of falling water, not down to its ground.
+         int depth = !top && block.is(Blocks.WATER) ? 1 : below == null ? 64 : Math.max(1, this.waterAt(i, y) - this.groundAt(i, y));
          int color = this.colors.water(block, biome, blockX, blockZ, depth, below == null ? 0 : this.colors.top(below, biome, blockX, blockZ));
          return color << 1 | (LandMesher.glows(block) ? 1 : 0);
       }
@@ -634,7 +640,7 @@ final class BlockMesher {
 
          if (end != Integer.MIN_VALUE) {
             int beside = tile.hollows.has(next) && tile.hollows.surface(here) < tile.hollows.roof[next] ? tile.hollows.surface(next) : Math.max(tile.ground[next], tile.water[next]);
-            LandMesher.belowSeam(seams, tile, this.colors, direction, x, z, here, next, beside + 1);
+            LandMesher.belowSeam(seams, tile, this.colors, direction, x, z, here, next, beside + 1, true);
          }
 
          seams.done();
@@ -671,6 +677,7 @@ final class BlockMesher {
             seams.beginDeep(x, z, this.colors.side(deep, this.tile.biome[i], this.tile.blockX(x), this.tile.blockZ(z), direction));
             int column = this.blocks.index(x, z);
             int top = this.tile.ground[i] + 1;
+            boolean isSea = this.tile.hollows != null && this.tile.hollows.has(i) && Beds.isSeaBelow(this.tile.hollows, i);
 
             while (top > bottom) {
                int next = this.blocks.below(this.blocks.open, column, top - 1, bottom, false);
@@ -679,7 +686,9 @@ final class BlockMesher {
                   break;
                }
 
-               seams.deep(next + 1, end + 1);
+               // As in the open sea it begins at the bed and not at the surface.
+               int first = isSea && next <= this.tile.hollows.water[i] ? Math.min(next, this.tile.hollows.ground[i]) : next;
+               seams.deep(first + 1, end + 1);
                top = end + 1;
             }
 

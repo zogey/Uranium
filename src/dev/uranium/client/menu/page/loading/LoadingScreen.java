@@ -1,6 +1,7 @@
 package dev.uranium.client.menu.page.loading;
 
 import dev.uranium.client.developer.Developer;
+import dev.uranium.client.distant.DistantLand;
 import dev.uranium.client.menu.data.LastFrame;
 import dev.uranium.client.menu.data.ServerStep;
 import dev.uranium.client.menu.data.WorldStep;
@@ -90,7 +91,9 @@ public final class LoadingScreen extends LevelLoadingScreen implements Wrapped, 
 
    @Override
    public double fraction() {
-      if (this.isReady()) {
+      if (DistantLand.isAwaited()) {
+         return 0.95 + 0.05 * DistantLand.share();
+      } else if (this.isReady()) {
          return 1.0;
       } else if (this.joinsServer) {
          return this.serverStep().fraction();
@@ -107,6 +110,8 @@ public final class LoadingScreen extends LevelLoadingScreen implements Wrapped, 
    public String status() {
       if (this.canceled) {
          return Words.of("uranium.loading.canceling", "gui.cancel");
+      } else if (DistantLand.isAwaited()) {
+         return Words.of("uranium.loading.far_land", "multiplayer.downloadingTerrain") + " " + (int)(100.0 * DistantLand.share()) + " %";
       } else if (this.isReady()) {
          return Words.of("uranium.loading.ready", "narrator.ready_to_play");
       } else {

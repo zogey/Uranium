@@ -35,6 +35,8 @@ final class LandChoice implements LandView.Visitor {
    private static final double COARSER = 3.0;
    private static final float OUT_OF_VIEW = 1.0E9F;
    private static final float BESIDE_THE_MIDDLE = 1.0E8F;
+   /** In the order of what is missing: before everything else but the coarsest tiles. As the bits of a float. */
+   private static final int AIMED = 0x7E000000;
    private static final double UNKNOWN = 48.0;
    /** So far away the trees of the real chunks come before guessed land in the picture is finished. Further away they come after it, as their time is missing for that land: with 384 it was guessed up to a quarter longer. */
    private static final float EXACT_FIRST = Integer.getInteger("uranium.distant.trees_first", 256);
@@ -127,6 +129,12 @@ final class LandChoice implements LandView.Visitor {
    long[] keys = new long[0];
    /** So many of them, from the first on, are missing in the picture, or coarse land in it waits for them. */
    int first;
+   /** In a zoom: the places somebody looks at, see LandAim. Null for none. */
+   double @Nullable [] aims;
+   /** So many of them, from the first on, are missing there. */
+   int aimed;
+   /** Finer pieces come with their real trees at once, and the coarser one stays until then. */
+   static final boolean ONCE = UraniumMixinPlugin.states().isOn("distant.trees_at_once");
    final BitSet quick = new BitSet();
    /** Which of the keys get their small plants in their real shape. */
    final BitSet planted = new BitSet();
@@ -745,7 +753,11 @@ final class LandChoice implements LandView.Visitor {
       float urgency = first
          ? Float.MAX_VALUE
          : (float)((1 << level) / Math.max(1.0, Math.hypot(distance, this.view.height()))) * (inView ? (this.isAside(key) ? 1.0F : 8.0F) * (float)Math.max(1.0, this.finer) : 1.0F);
-      (first || inView ? this.missingOrder : this.asideOrder).add((long)Float.floatToIntBits(urgency) << 32 | this.missing.size());
+      // The coarser tile only goes when all four parts are there, so all of them count as looked at. At each place the coarser land comes first, because it is there sooner.
+      int aim = this.aims == null || first || !inView ? -1 : LandAim.first(this.aims, level + 1, LandView.tileX(key) >> 1, LandView.tileZ(key) >> 1);
+      this.aimed += aim < 0 ? 0 : 1;
+      int bits = aim < 0 ? Float.floatToIntBits(urgency) : AIMED - 32 * aim + level;
+      (first || inView ? this.missingOrder : this.asideOrder).add((long)bits << 32 | this.missing.size());
       this.missing.add(key);
    }
 
@@ -976,10 +988,15 @@ final class LandChoice implements LandView.Visitor {
       for (int i = 0; i < codes.length; i++) {
          this.keys[i] = this.missing.getLong((int)codes[codes.length - 1 - i]);
          // Its quick version would have no trees, and nobody may see that there.
-         this.quick.set(i, !(this.near != null && this.near.real().contains(this.keys[i])) && this.closeInView > MANY && !LandPrograms.isFar(LandView.level(this.keys[i])));
+         this.quick.set(i, !(this.near != null && this.near.real().contains(this.keys[i])) && !ONCE && this.closeInView > MANY && !LandPrograms.isFar(LandView.level(this.keys[i])));
       }
 
       this.first = codes.length;
+      // The coarsest tiles come before them.
+      for (int i = 0; this.aimed > 0 && i < codes.length && LandView.level(this.keys[i]) == this.coarsest; i++) {
+         this.aimed++;
+      }
+
       int at = codes.length;
 
       boolean isExactFirst = this.stage != null && this.stage.tier == 0;
@@ -1017,7 +1034,7 @@ final class LandChoice implements LandView.Visitor {
 
       for (int i = asideCodes.length - 1; i >= 0; i--) {
          this.keys[at] = this.missing.getLong((int)asideCodes[i]);
-         this.quick.set(at, !(this.near != null && this.near.real().contains(this.keys[at])) && this.closeInView > MANY && !LandPrograms.isFar(LandView.level(this.keys[at])));
+         this.quick.set(at, !(this.near != null && this.near.real().contains(this.keys[at])) && !ONCE && this.closeInView > MANY && !LandPrograms.isFar(LandView.level(this.keys[at])));
          at++;
       }
 

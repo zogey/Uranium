@@ -92,6 +92,11 @@ public final class SmoothEdges {
       }
    }
 
+   /** The frame before keeps the world and two pictures as large as the window. */
+   public static void leaveWorld() {
+      SteadyEdges.close();
+   }
+
    /** When the world is finished and the hand not begun. */
    public static void afterWorld(RenderTarget main, CameraRenderState camera) {
       if (now) {

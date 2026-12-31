@@ -6,19 +6,16 @@ import org.jspecify.annotations.Nullable;
 /**
  * What the steps of Distant Quality hold. This is the only place that says it. High is what everybody has who never chose.
  *
- * @param stairsAndFences null: this step leaves them as they are, because they do nothing without Exact Buildings. High has them off and Ultra on, so High with them
- *                        reads Custom. If Ultra is hidden, no step looks at them
+ * @param stairsAndFences null: this step leaves them as they are, because they do nothing without Exact Buildings. High has them off and Ultra on, and that is all
+ *                        that tells the two apart. Where they can't be on, there is no Ultra
  */
-record DistantQuality(int pixels, boolean exactBuildings, boolean shading, @Nullable Boolean stairsAndFences, boolean ultraTrees) {
-	/** Whether Ultra can be chosen and the switch for Ultra Trees is shown. */
-	static final boolean HAS_ULTRA = true;
-
+record DistantQuality(int pixels, boolean exactBuildings, boolean shading, @Nullable Boolean stairsAndFences) {
 	/** Low, Medium, High, Ultra. */
 	private static final List<DistantQuality> ALL = List.of(
-		new DistantQuality(3, false, true, null, false),
-		new DistantQuality(2, false, true, null, false),
-		new DistantQuality(1, true, true, false, false),
-		new DistantQuality(1, true, true, true, true)
+		new DistantQuality(3, false, true, null),
+		new DistantQuality(2, false, true, null),
+		new DistantQuality(1, true, true, false),
+		new DistantQuality(1, true, true, true)
 	);
 
 	static List<DistantQuality> steps(boolean hasUltra) {

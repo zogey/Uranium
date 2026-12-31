@@ -63,9 +63,9 @@ final class Footing {
          || LAND.contains(block.getBlock());
    }
 
-   /** Whether it fills its place, so that it may be what something stands on. */
+   /** Whether it fills its place, so that it may be what something stands on. Not glass: one sees what is below it. */
    static boolean isWhole(BlockState block) {
-      return isLand(block) || Block.isShapeFullBlock(block.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
+      return isLand(block) || !block.is(Blocks.GLASS) && Block.isShapeFullBlock(block.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
    }
 
    /**

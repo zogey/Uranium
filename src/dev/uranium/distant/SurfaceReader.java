@@ -1,5 +1,6 @@
 package dev.uranium.distant;
 
+import java.util.Arrays;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -51,12 +52,32 @@ final class SurfaceReader {
       }
 
       reader.out.lamps = Lamps.of(chunk, reader.out);
-      if (reader.out.middle != null && reader.out.middle.count() > Middle.MOST_IN_CHUNK) {
-         // So much is built here that it would be too much for the file: the columns stay as they were before Middle.
-         reader.out.middle = null;
+      reader.shorten();
+      return reader.out;
+   }
+
+   /** So much can be built here that it would be too much for the file. First rooms below a flat roof are solid again, then all below one, and only then every column. */
+   private void shorten() {
+      Middle middle = this.out.middle;
+
+      for (int step = 0; step < 2 && middle != null && middle.count() > Middle.MOST_IN_CHUNK; step++) {
+         for (int i = 0; i < 256; i++) {
+            if (middle.has(i) && Footing.isWhole(this.out.top[i]) && (step == 1 || Arrays.stream(middle.column(i)).allMatch(block -> block != null && block.isAir()))) {
+               middle.clear(i);
+            }
+         }
       }
 
-      return reader.out;
+      if (middle != null && middle.count() > Middle.MOST_IN_CHUNK) {
+         this.out.middle = null;
+
+         for (int i = 0; i < 256; i++) {
+            if (middle.has(i) && this.out.ground[i] - this.out.footing.y[i] > Footing.CRUST) {
+               // Without Middle a roof of stairs would be a stack of them down to there.
+               this.out.footing.clear(i);
+            }
+         }
+      }
    }
 
    /** Worlds with a floor have a block at the bottom of every column. */
@@ -220,34 +241,47 @@ final class SurfaceReader {
       this.out.deep[i] = this.out.wet[i];
    }
 
-   /** The ground below a block that isn't land itself. Only looked for where the highest one alone would show something else. */
+   /**
+    * The ground below a block that isn't land itself. Only looked for where the highest one alone would show something else. A wall goes on below its windows, so
+    * the footing is the first whole block below the lowest opening.
+    */
    private void footing(int i, int x, int top, int z, BlockState highest) {
-      if (Footing.isLand(highest)) {
+      if (Footing.isLand(highest) && !isCobble(highest)) {
          return;
       }
 
-      boolean whole = Footing.isWhole(highest);
+      int foot = LandTile.NONE;
+      BlockState ground = null;
+      boolean open = true;
 
       for (int y = top - 1; y >= Math.max(this.chunk.getMinY(), top - Footing.REACH); y--) {
          BlockState block = this.chunk.getSection(this.chunk.getSectionIndex(y)).getBlockState(x, y & 15, z);
-         if (!block.getFluidState().isEmpty() || block.isAir() && whole) {
-            return;
+         if (!block.getFluidState().isEmpty()) {
+            break;
          }
 
-         if (isGround(block) && Footing.isWhole(block)) {
-            if (y < top - 1 || block != highest) {
-               this.out.footing().set(i, y, block);
-               if (Middle.on) {
-                  this.middle(i, x, top, z, y, highest);
-               }
+         boolean whole = isGround(block) && Footing.isWhole(block);
+         if (whole && open) {
+            foot = y;
+            ground = block;
+         }
 
-               if (top - y <= Footing.CRUST) {
-                  // The deep block is counted from the ground, not from what stands on it.
-                  this.out.deep[i] = this.below(x, y - 5, z, block);
-               }
-            }
+         open = !whole;
+         if (whole && Footing.isLand(block) && !isCobble(block)) {
+            // Caves below the house are none of its rooms.
+            break;
+         }
+      }
 
-            return;
+      if (ground != null && (foot < top - 1 || ground != highest)) {
+         this.out.footing().set(i, foot, ground);
+         if (Middle.on) {
+            this.middle(i, x, top, z, foot, highest);
+         }
+
+         if (top - foot <= Footing.CRUST) {
+            // The deep block is counted from the ground, not from what stands on it.
+            this.out.deep[i] = this.below(x, foot - 5, z, ground);
          }
       }
    }
@@ -417,6 +451,11 @@ final class SurfaceReader {
          || block.is(Blocks.RED_MUSHROOM_BLOCK)
          || block.is(Blocks.BROWN_MUSHROOM_BLOCK)
          || block.is(Blocks.MUSHROOM_STEM);
+   }
+
+   /** Stone as far as the land goes, but nearly always built by somebody. */
+   private static boolean isCobble(BlockState block) {
+      return block.is(Blocks.COBBLESTONE) || block.is(Blocks.MOSSY_COBBLESTONE);
    }
 
    static boolean isGround(BlockState block) {

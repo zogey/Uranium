@@ -374,7 +374,9 @@ final class BlockPalette {
             }
 
             tint = found == null ? tint : found;
-            layers.add(cut == null ? layer(sprite, found != null) : layer(sprite, cut, found != null));
+            LandPaints.Layer picture = cut == null ? layer(sprite, found != null) : layer(sprite, cut, found != null);
+            // Bark goes along a lying log. Blocks with several variants have their own rule, see hasQuarterTurns.
+            layers.add(model instanceof WeightedVariants ? picture : picture.turned(turned(quad)));
 
             for (int i = 0; i < 3; i++) {
                plain[i] = plain[i] * (1.0F - covers) + (found == null ? color[i] * covers : 0.0F);
@@ -726,6 +728,18 @@ final class BlockPalette {
 
    /** How the picture lies on the face, seen from outside with its upper left corner first: bit 0 swaps its two directions, then bit 1 turns the first around and bit 2 the second.
     * A face that leans has its corners in the order of the model instead, and the first of them counts as the upper left one. */
+   private static int turned(BakedQuad quad) {
+      Vector3f low = new Vector3f(quad.position(0));
+      Vector3f high = new Vector3f(quad.position(0));
+
+      for (int i = 1; i < 4; i++) {
+         low.min(quad.position(i));
+         high.max(quad.position(i));
+      }
+
+      return turned(quad, low, high, part(quad), false);
+   }
+
    private static int turned(BakedQuad quad, Vector3f low, Vector3f high, float[] seen, boolean leans) {
       TextureAtlasSprite sprite = quad.materialInfo().sprite();
       int best = 0;
@@ -989,14 +1003,15 @@ final class BlockPalette {
          start(sprite.getV0(), sprite.getV1(), height) + Math.round(part[1] * height),
          Math.max(1, Math.round((part[2] - part[0]) * width)),
          Math.max(1, Math.round((part[3] - part[1]) * height)),
-         tinted
+         tinted,
+         0
       );
    }
 
    private static LandPaints.Layer layer(TextureAtlasSprite sprite, boolean tinted) {
       int width = sprite.contents().width();
       int height = sprite.contents().height();
-      return new LandPaints.Layer(start(sprite.getU0(), sprite.getU1(), width), start(sprite.getV0(), sprite.getV1(), height), width, height, tinted);
+      return new LandPaints.Layer(start(sprite.getU0(), sprite.getU1(), width), start(sprite.getV0(), sprite.getV1(), height), width, height, tinted, 0);
    }
 
    static int start(float from, float to, int pixels) {

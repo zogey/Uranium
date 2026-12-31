@@ -26,6 +26,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.storage.RegionFile;
 import net.minecraft.world.level.chunk.storage.RegionFileStorage;
 import net.minecraft.world.level.chunk.storage.RegionStorageInfo;
 import org.jspecify.annotations.Nullable;
@@ -102,6 +103,22 @@ public final class KnownLand implements AutoCloseable {
 
    /** Takes the folder whose land is the same as here. Where nothing can be compared, the start of the world has to be the same. */
    private synchronized void decide(List<KnownLand.Seen> first) {
+      try {
+         this.choose(first);
+      } catch (RuntimeException | Error e) {
+         // What is open and in memory may belong to another world.
+         this.squares.clear();
+         this.crownEnds.clear();
+         if (this.files != null) {
+            this.closeFiles();
+            this.files = null;
+         }
+
+         throw e;
+      }
+   }
+
+   private void choose(List<KnownLand.Seen> first) {
       this.waitForOthers();
       String start = first.getLast().start;
       int chosen = -1;
@@ -201,7 +218,18 @@ public final class KnownLand implements AutoCloseable {
       try {
          this.work();
       } finally {
-         WRITING.remove(this.folder, Thread.currentThread());
+         try {
+            synchronized (this) {
+               if (this.files != null) {
+                  this.closeFiles();
+                  this.files = null;
+               }
+
+               this.unlock();
+            }
+         } finally {
+            WRITING.remove(this.folder, Thread.currentThread());
+         }
       }
    }
 
@@ -210,42 +238,44 @@ public final class KnownLand implements AutoCloseable {
       List<KnownLand.Seen> first = new ArrayList<>();
 
       while (true) {
-         KnownLand.Seen next = this.seen.poll();
-         if (this.files == null && (next != null || !first.isEmpty())) {
-            if (next != null) {
-               first.add(next);
-            }
-
-            if (first.size() >= 9 || this.closed) {
-               this.decide(first);
-               first.forEach(this::add);
-            }
-         } else if (next != null) {
-            this.add(next);
-         } else if (this.closed) {
-            this.save();
-            synchronized (this) {
-               if (this.files != null) {
-                  this.closeFiles();
-                  this.files = null;
+         try {
+            KnownLand.Seen next = this.seen.poll();
+            if (this.files == null && (next != null || !first.isEmpty())) {
+               if (next != null) {
+                  first.add(next);
                }
 
-               this.unlock();
+               if (first.size() >= 9 || this.closed) {
+                  this.decide(first);
+                  first.forEach(this::add);
+               }
+            } else if (next != null) {
+               this.add(next);
+            } else if (this.closed) {
+               this.saveLast();
                return;
             }
-         }
 
-         long now = System.currentTimeMillis();
-         if (now - lastSave > 10000L) {
-            lastSave = now;
-            this.save();
-         }
+            long now = System.currentTimeMillis();
+            if (now - lastSave > 10000L) {
+               lastSave = now;
+               this.save();
+            }
 
-         if (next == null && !this.closed) {
-            LockSupport.parkNanos(this, TimeUnit.MILLISECONDS.toNanos(10000L));
-            if (Thread.currentThread().isInterrupted()) {
+            if (next == null && !this.closed) {
+               LockSupport.parkNanos(this, TimeUnit.MILLISECONDS.toNanos(10000L));
+               if (Thread.currentThread().isInterrupted()) {
+                  return;
+               }
+            }
+         } catch (RuntimeException | Error e) {
+            // Without this thread nothing would be saved any more, and the folder would stay locked.
+            this.complain(e);
+            if (this.closed && this.seen.isEmpty()) {
                return;
             }
+
+            LockSupport.parkNanos(this, TimeUnit.MILLISECONDS.toNanos(50L));
          }
       }
    }
@@ -255,7 +285,7 @@ public final class KnownLand implements AutoCloseable {
       int columnZ = seen.chunkZ * 16;
       int width = 16;
       Surface fine = this.square(0, Math.floorDiv(columnX, 32), Math.floorDiv(columnZ, 32), true);
-      if (fine.put(seen.surface, Math.floorMod(columnX, 32), Math.floorMod(columnZ, 32))) {
+      if (fine != null && fine.put(seen.surface, Math.floorMod(columnX, 32), Math.floorMod(columnZ, 32))) {
          long version = this.version.incrementAndGet();
          this.changed(0, columnX, columnZ, width, version);
          this.openCrowns(0, Math.floorDiv(columnX, 32), Math.floorDiv(columnZ, 32));
@@ -265,6 +295,10 @@ public final class KnownLand implements AutoCloseable {
             columnZ >>= 1;
             width = Math.max(1, width / 2);
             Surface square = this.square(level, Math.floorDiv(columnX, 32), Math.floorDiv(columnZ, 32), true);
+            if (square == null) {
+               return;
+            }
+
             boolean different = false;
 
             for (int x = columnX; x < columnX + width; x++) {
@@ -419,6 +453,7 @@ public final class KnownLand implements AutoCloseable {
          : "never seen";
    }
 
+   /** Null if nothing is known there. Also with create if the file has something that can't be read, for whatever reason: a new square would be written over it. */
    private @Nullable Surface square(int level, int x, int z, boolean create) {
       long key = LandView.key(level, x, z);
       Surface square = (Surface)this.squares.getAndMoveToFirst(key);
@@ -436,13 +471,26 @@ public final class KnownLand implements AutoCloseable {
          CompoundTag tag = this.writing.get(key);
          if (tag == null) {
             synchronized (this.disk) {
-               tag = this.files[level].read(new ChunkPos(x, z));
+               ChunkPos place = new ChunkPos(x, z);
+               tag = this.files[level].read(place);
+               if (tag == null && create) {
+                  // Minecraft also says null for a square that is there, but cut off, and for a file it could not look for.
+                  RegionFile file = this.files[level].getRegionFile(place, false);
+                  Path path = this.opened.resolve(level + "/r." + place.getRegionX() + "." + place.getRegionZ() + ".mca");
+                  if (file == null ? !Files.notExists(path) : file.hasChunk(place)) {
+                     throw new IOException("A square of explored land is damaged and stays as it is: level " + level + ", " + place);
+                  }
+               }
             }
          }
 
          square = tag == null ? null : SurfaceFile.read(tag, 32, this.biomes);
+         if (tag != null && square == null) {
+            throw new IOException("A square of explored land is damaged or of another version and stays as it is: level " + level + ", " + x + " " + z);
+         }
       } catch (IOException | RuntimeException | OutOfMemoryError e) {
          this.complain(e);
+         return null;
       }
 
       if (square == null && create) {
@@ -510,6 +558,25 @@ public final class KnownLand implements AutoCloseable {
       }
    }
 
+   /** Nobody comes back later for what can't be written now. */
+   private void saveLast() {
+      for (int i = 0; i < 3; i++) {
+         try {
+            this.save();
+         } catch (RuntimeException | Error e) {
+            this.complain(e);
+         }
+
+         synchronized (this) {
+            if (this.unsaved.isEmpty()) {
+               return;
+            }
+         }
+
+         LockSupport.parkNanos(this, TimeUnit.MILLISECONDS.toNanos(200L));
+      }
+   }
+
    /** One square that has to leave the memory, at once. Also if it is on its way into the file: that may still fail. */
    private void save(long key) {
       if (this.unsaved.remove(key) | this.writing.remove(key) != null) {
@@ -531,6 +598,9 @@ public final class KnownLand implements AutoCloseable {
             return SurfaceFile.write(square);
          } catch (RuntimeException e) {
             this.complain(e);
+         } catch (OutOfMemoryError e) {
+            this.unsaved.add(key);
+            this.complain(e);
          }
       }
 
@@ -541,7 +611,7 @@ public final class KnownLand implements AutoCloseable {
    private boolean write(RegionFileStorage file, long key, CompoundTag tag) {
       try {
          file.write(new ChunkPos(LandView.tileX(key), LandView.tileZ(key)), tag);
-      } catch (IOException e) {
+      } catch (IOException | OutOfMemoryError e) {
          this.complain(e);
          return false;
       } catch (RuntimeException e) {

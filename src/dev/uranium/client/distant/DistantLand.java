@@ -1,5 +1,6 @@
 package dev.uranium.client.distant;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -114,7 +115,7 @@ public final class DistantLand {
    private @Nullable Vec3 lastAt;
    private static final int FINEST = 4096;
    private static final double PLAIN = 0.87;
-   /** How far things with holes are drawn as such, as a part of the distance at which a block is as large as a pixel. */
+   /** How far plants are drawn with holes, as a part of the distance at which a block is as large as a pixel. */
    private static final double SHAPES = 0.15;
    private static final int FEW_PIECES = 16384;
    private static final LandPipelines.Kind[] KINDS = LandPipelines.Kind.values();
@@ -138,6 +139,8 @@ public final class DistantLand {
    private final @Nullable CompletableFuture<@Nullable LandPrograms> programs;
    private @Nullable LandCard card;
    private @Nullable DistantGpuCuller gpuCuller;
+   private @Nullable HiddenLand hidden;
+   private final Matrix4f shownWith = new Matrix4f();
    private long chosenVersion;
    private int maxChosenQuads;
    private final LandMemory memory = new LandMemory(
@@ -209,6 +212,8 @@ public final class DistantLand {
    private boolean choseNow;
    private int turn;
    private boolean changed;
+   private boolean choiceFailed;
+   private final LandAim aim = new LandAim();
    /** When plants that nobody is close to any more can go, see LandChoice. */
    private long lookAgain;
    private boolean complete;
@@ -233,6 +238,9 @@ public final class DistantLand {
    private boolean shown;
    private static int opened;
    private int number;
+   /** The loading screen waits for the land. The game is paused then, the work on the land isn't. */
+   private static volatile boolean awaited;
+   private static final LandWait WAIT = new LandWait();
 
    private DistantLand(@Nullable LandSeed seed, KnownLand known, BlockStateModelSet models) {
       this.number = ++opened;
@@ -244,6 +252,7 @@ public final class DistantLand {
       this.workers = new LandWorkers(seed == null ? null : seed.source(), seed == null ? null : seed.plants(), known, this.palette, THREADS);
       this.programs = seed == null ? null : seed.programs();
       this.gpuCuller = DistantGpuCuller.tryCreate();
+      this.hidden = HiddenLand.tryCreate();
    }
 
    public static boolean isShown() {
@@ -295,14 +304,58 @@ public final class DistantLand {
       }
    }
 
+   public static boolean isAwaited() {
+      return awaited;
+   }
+
+   /** Asked by the loading screen as soon as the world itself is ready. */
+   public static boolean waits() {
+      awaited = WAIT.goesOn(isComing(), Util.getMillis());
+      return awaited;
+   }
+
+   /** Whether land around the player is still on its way, in a world of one's own. */
+   private static boolean isComing() {
+      Minecraft minecraft = Minecraft.getInstance();
+      IntegratedServer server = minecraft.getSingleplayerServer();
+      if (!isAvailable() || !on || broken || !USE_SEED || server == null || server.isPublished()) {
+         return false;
+      }
+
+      ClientLevel level = minecraft.level;
+      if (level == null || !hasLand(level.dimensionType())) {
+         return false;
+      }
+
+      return current == null || current.level != level || !current.complete || current.missingInView > 0 || current.workers.left() > 0;
+   }
+
+   /** For the bar of the loading screen, from 0 to 1. */
+   public static double share() {
+      double done = current == null ? 0.0 : (double)current.pieces.size() / Math.max(1, current.pieces.size() + current.workers.left());
+      return WAIT.share(done, Util.getMillis());
+   }
+
+   /** The world is drawn, with nothing in front of it yet. */
+   public static void afterWorld(RenderTarget target, CameraRenderState camera) {
+      DistantLand land = isShown() ? current : null;
+      if (land != null && land.times <= 1.0) {
+         land.aim.forget();
+      } else if (land != null && land.missingInView > 0) {
+         land.aim.read(target, camera, Util.getMillis(), () -> land.changed = true);
+      }
+   }
+
    public static void afterFrame() {
       Minecraft minecraft = Minecraft.getInstance();
       if (minecraft.level == null) {
+         awaited = false;
+         WAIT.reset();
       }
 
       if ((current != null || withoutLand != null) && minecraft.level == null) {
          close();
-      } else if (current != null && minecraft.isPaused()) {
+      } else if (current != null && minecraft.isPaused() && !awaited) {
          current.workers.hurry(false);
          current.workers.allow(0);
       }
@@ -421,6 +474,11 @@ public final class DistantLand {
          this.gpuCuller = null;
       }
 
+      if (this.hidden != null) {
+         this.hidden.close();
+         this.hidden = null;
+      }
+
       if (this.explorer != null) {
          this.explorer.close();
       } else {
@@ -482,7 +540,7 @@ public final class DistantLand {
       }
 
       if (this.card != null) {
-         this.card.work(LandCard.share(this.missingInView > 0, this.simpleInView > 0 || this.stage != null && this.stage.tier <= 1), maySubmit, this.complete);
+         this.card.work(LandCard.share(awaited || this.missingInView > 0, this.simpleInView > 0 || this.stage != null && this.stage.tier <= 1), maySubmit, this.complete);
          if (maySubmit) {
             this.workers.wake();
          }
@@ -517,7 +575,7 @@ public final class DistantLand {
    }
 
    private void frame(@Nullable ViewArea area, ObjectArrayList<RenderSection> visible, CameraRenderState camera, int viewDistance) {
-      boolean paused = Minecraft.getInstance().isPaused();
+      boolean paused = Minecraft.getInstance().isPaused() && !awaited;
       Runtime runtime = Runtime.getRuntime();
       long maxHeap = runtime.maxMemory();
       long usedHeap = LandHeap.used();
@@ -583,6 +641,7 @@ public final class DistantLand {
             double allPlain = 0.87 * Math.abs(camera.projectionMatrix.m11()) * Minecraft.getInstance().getWindow().getHeight() / 2.0;
             this.gpuCuller.prepareFrame(this.chosen, this.changes.leaving(), this.order, this.changes.isBusy(), this.chosenVersion, this.real, camera, this.level, allReal, allPlain, this.memory, matrix);
          } else {
+            this.shownWith.set(matrix.matrix());
             this.chooseDraws(camera);
             most = Math.max(Math.max(this.plain.most(), this.holes.most()), Math.max(this.far.most(), Math.max(this.water.most(), this.waterHoles.most())));
             if (most == 0) {
@@ -683,10 +742,10 @@ public final class DistantLand {
          }
 
          GivingWay.Rule rule = GivingWay.Rule.here(SERVER_FIRST, FixedTrees.isActive());
-         boolean givesWay = rule != GivingWay.Rule.NONE && this.givesWay(rule);
-         this.workers.hurry(ServerFirst.mayHurry(!pressured && (!this.complete || this.missingInView > HURRY), givesWay));
+         boolean givesWay = !awaited && rule != GivingWay.Rule.NONE && this.givesWay(rule);
+         this.workers.hurry(ServerFirst.mayHurry(!pressured && (!this.complete || !LandChoice.ONCE && this.missingInView > HURRY), givesWay));
          int wanted = Workload.limit(
-            now - this.busyAt >= 500L ? (this.missingInView > 0 ? THREADS : CALM_THREADS) : (this.missingInView == 0 && this.finished ? 1 : FIRST_THREADS)
+            awaited ? THREADS : now - this.busyAt >= 500L ? (this.missingInView > 0 ? THREADS : CALM_THREADS) : (this.missingInView == 0 && this.finished ? 1 : FIRST_THREADS)
          );
          this.workers.allow(LandWorkers.heapThreadCap(GivingWay.threads(rule, wanted, givesWay, Runtime.getRuntime().availableProcessors()), usedHeap, maxHeap));
       }
@@ -833,7 +892,7 @@ public final class DistantLand {
          if (i > 0) {
             long spent = System.nanoTime() - start;
             // Once there is land everywhere, taking in finer land must not be felt.
-            if (spent >= (this.complete ? 1000000L : 6000000L) || i >= 16 && spent >= 1500000L) {
+            if (spent >= (this.complete && !awaited ? 1000000L : 6000000L) || !awaited && i >= 16 && spent >= 1500000L) {
                return;
             }
          }
@@ -1220,8 +1279,10 @@ public final class DistantLand {
                this.seed == null ? 0.0 : 1.25 * plants(camera),
                now
             );
-            this.lists = this.lists == null && this.seed != null && LandPlants.hasExact(0) ? ExactLists.NONE : this.lists;
+            boolean needsNone = !LandChoice.ONCE || UltraTrees.works();
+            this.lists = this.lists == null && this.seed != null && LandPlants.hasExact(0) && needsNone ? ExactLists.NONE : this.lists;
             choice.near = this.pause.isOn() ? null : choice.near;
+            choice.aims = this.times > 1.0 ? this.aim.places() : null;
             choice.lists = this.lists;
             choice.stage = this.stage;
             choice.seen = this.seenTrees;
@@ -1248,7 +1309,19 @@ public final class DistantLand {
       if (choice != null && (wait || this.choosing.isDone())) {
          try {
             this.choosing.get();
-         } catch (InterruptedException | ExecutionException e) {
+         } catch (ExecutionException e) {
+            // Mostly a moment without memory. The picture stays as it is, and the next look chooses again.
+            if (!this.choiceFailed) {
+               this.choiceFailed = true;
+               Uranium.LOGGER.error("Could not choose distant land", e.getCause());
+            }
+
+            this.choice = null;
+            this.changed = true;
+            // Otherwise what is still drawn would count as unused since this choice, and could lose its memory.
+            this.turn--;
+            return false;
+         } catch (InterruptedException e) {
             throw new IllegalStateException("Could not choose distant land", e);
          }
 
@@ -1317,7 +1390,7 @@ public final class DistantLand {
             this.showStage();
          }
 
-         this.workers.want(choice.first, choice.keys, choice.quick, choice.planted, choice.hung, this.withHeld());
+         this.workers.want(choice.first, choice.aimed, choice.keys, choice.quick, choice.planted, choice.hung, this.withHeld());
          if (this.stage != null && this.missingInView > 0 && !choice.knowsStage) {
             this.stage.rest(Util.getMillis());
          }
@@ -1376,6 +1449,9 @@ public final class DistantLand {
       double allPlain = 0.87 * Math.abs(camera.projectionMatrix.m11()) * Minecraft.getInstance().getWindow().getHeight() / 2.0;
       Vector3f ahead = new Vector3f(0.0F, 0.0F, -1.0F).rotate(camera.orientation);
       int ended = 0;
+      if (this.hidden != null) {
+         this.hidden.begin();
+      }
 
       for (int place = 0; place < size; place++) {
          if (order.isInView(place)) {
@@ -1399,10 +1475,15 @@ public final class DistantLand {
                boolean far = order.near[place] > allReal;
                int covers = far ? 0 : this.real.covers(piece.key, false, 0);
                if (covers != 2) {
+                  // It still hides what is behind it, whoever hides it.
                   this.drawn[place] = covers == 0;
+                  if (this.hidden != null && this.hidden.hides(piece, camera.pos)) {
+                     continue;
+                  }
+
                   boolean seam = covers == 1 || !far && shape.seams() > 0 && this.real.covers(piece.key, false, 1) > 0;
                   LandDraws draws = this.plain;
-                  if (covers != 0 || shape.hasHangings() && order.near[place] < SHAPES * allPlain) {
+                  if (covers != 0 || shape.hasShapes() || shape.hasHangings() && order.near[place] < SHAPES * allPlain) {
                      draws = this.holes;
                   } else if (far) {
                      double depth = Math.min(ahead.x * minX, ahead.x * maxX)
@@ -1457,6 +1538,10 @@ public final class DistantLand {
                   current.draw(pass, fog, current.plain, LandPipelines.Kind.PLAIN);
                   current.draw(pass, fog, current.holes, LandPipelines.Kind.HOLE);
                   current.draw(pass, fog, current.far, LandPipelines.Kind.FAR);
+                  if (current.hidden != null && !broken) {
+                     current.hidden.ask(current.shownWith);
+                  }
+
                   current.draw(pass, fog, current.water, LandPipelines.Kind.water(false));
                   current.draw(pass, fog, current.waterHoles, LandPipelines.Kind.water(true));
                }
@@ -1607,12 +1692,6 @@ public final class DistantLand {
    static void rangeChanged() {
       if (current != null) {
          current.complete = false;
-         current.lookedAtX = Double.NaN;
-      }
-   }
-
-   static void treesChanged() {
-      if (current != null) {
          current.lookedAtX = Double.NaN;
       }
    }

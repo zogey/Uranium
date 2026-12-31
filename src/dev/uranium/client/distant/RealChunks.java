@@ -273,10 +273,13 @@ final class RealChunks {
    private void measure(ClientLevel level, LevelChunk chunk, int x, int z) {
       int lowest = Integer.MAX_VALUE;
       int highest = Integer.MIN_VALUE;
+      // Below a ceiling like that of the Nether nobody looks down from above.
+      int sea = level.dimensionType().hasCeiling() ? level.getMaxY() : level.getSeaLevel();
+      int air = lowestAir(chunk, sea);
 
       for (int i = 0; i < 256; i++) {
          int height = chunk.getHeight(Types.WORLD_SURFACE, i & 15, i >> 4);
-         lowest = Math.min(lowest, bed(chunk, i & 15, i >> 4, height));
+         lowest = Math.min(lowest, bed(chunk, i & 15, i >> 4, height, air));
          highest = Math.max(highest, height);
       }
 
@@ -286,10 +289,10 @@ final class RealChunks {
       LevelChunk south = chunk(level, x, z + 1);
 
       for (int i = 0; i < 16; i++) {
-         lowest = Math.min(lowest, west == null ? lowest : bed(west, 15, i, west.getHeight(Types.WORLD_SURFACE, 15, i)));
-         lowest = Math.min(lowest, east == null ? lowest : bed(east, 0, i, east.getHeight(Types.WORLD_SURFACE, 0, i)));
-         lowest = Math.min(lowest, north == null ? lowest : bed(north, i, 15, north.getHeight(Types.WORLD_SURFACE, i, 15)));
-         lowest = Math.min(lowest, south == null ? lowest : bed(south, i, 0, south.getHeight(Types.WORLD_SURFACE, i, 0)));
+         lowest = Math.min(lowest, west == null ? lowest : bed(west, 15, i, west.getHeight(Types.WORLD_SURFACE, 15, i), lowestAir(west, sea)));
+         lowest = Math.min(lowest, east == null ? lowest : bed(east, 0, i, east.getHeight(Types.WORLD_SURFACE, 0, i), lowestAir(east, sea)));
+         lowest = Math.min(lowest, north == null ? lowest : bed(north, i, 15, north.getHeight(Types.WORLD_SURFACE, i, 15), lowestAir(north, sea)));
+         lowest = Math.min(lowest, south == null ? lowest : bed(south, i, 0, south.getHeight(Types.WORLD_SURFACE, i, 0), lowestAir(south, sea)));
       }
 
       int most = chunk.getSectionsCount() - 1;
@@ -316,6 +319,33 @@ final class RealChunks {
       }
 
       return y;
+   }
+
+   /** The height at which the lowest section of nothing but air above the sea begins. */
+   private static int lowestAir(LevelChunk chunk, int sea) {
+      for (int section = Math.max(0, chunk.getSectionIndex(sea) + 1); section < chunk.getSectionsCount(); section++) {
+         if (chunk.getSection(section).hasOnlyAir()) {
+            return chunk.getMinY() + section * 16;
+         }
+      }
+
+      return Integer.MAX_VALUE;
+   }
+
+   /** Below an island one sees the land or water it hangs over, too, and the game can leave out those sections while it draws the island. */
+   private static int bed(LevelChunk chunk, int x, int z, int height, int air) {
+      int bed = bed(chunk, x, z, height);
+      if (height < air) {
+         return bed;
+      }
+
+      int y = air - 1;
+
+      while (y >= chunk.getMinY() && block(chunk, x, y, z).isAir()) {
+         y--;
+      }
+
+      return y < chunk.getMinY() ? bed : Math.min(bed, bed(chunk, x, z, y));
    }
 
    private static BlockState block(LevelChunk chunk, int x, int y, int z) {

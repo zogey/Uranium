@@ -250,9 +250,12 @@ public final class LandTile {
       return this.middle;
    }
 
-   /** Whether this column is known block for block down to its footing, as close by Middle draws it. */
+   /**
+    * Whether this column is known block for block down to its footing, as close by Middle draws it. Middle leaves out what is the same as the highest block, so
+    * where it has nothing below a fence or a pane, there are only more of them, however high they stand.
+    */
    boolean isKnownDown(int i) {
-      return this.visited && this.middle != null && this.middle.has(i) && this.footing != null && this.footing.has(i);
+      return this.visited && this.footing != null && this.footing.has(i) && (this.middle != null && this.middle.has(i) || Middle.on && Shapes.isVisited(this.top[i]));
    }
 
    Hollows hollows() {
@@ -447,7 +450,7 @@ public final class LandTile {
          }
       }
 
-      if (this.isKnownDown(i)) {
+      if (this.middle != null && this.isKnownDown(i)) {
          for (int depth = 1; depth <= this.middle.depth(i); depth++) {
             BlockState block = this.middle.at(i, depth);
             if (block != null) {

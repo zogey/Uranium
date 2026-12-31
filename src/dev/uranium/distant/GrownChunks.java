@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * the same list to the block. The oldest ones go first, and what is gone grows again.
  */
 final class GrownChunks {
-   private static final long MOST_BYTES = Math.clamp(Long.getLong("uranium.distant.chunks_mb", 8L), 0L, 256L) << 20;
+   private static final long MOST_BYTES = Math.clamp(Long.getLong("uranium.distant.chunks_mb", Math.clamp(Runtime.getRuntime().maxMemory() >> 26, 8L, 64L)), 0L, 256L) << 20;
    private final Map<Long, GrownChunks.Row> known = new LinkedHashMap<>(16, 0.75F, true);
    private long bytes;
    private long taken;

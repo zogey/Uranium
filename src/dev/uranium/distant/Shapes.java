@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.AbstractSkullBlock;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CactusBlock;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.DecoratedPotBlock;
@@ -52,8 +53,8 @@ public final class Shapes {
    public static final boolean VISITED = UraniumMixinPlugin.states().isOn(VISITED_NAME) && Sprouts.ON;
    /** Whether faces of shapes are drawn at all, for buildings from the seed or for explored land. */
    public static final boolean DRAWN = ON || VISITED;
-   /** So much of a block may as well be all of it, like paths and farmland. */
-   private static final double NEARLY_WHOLE = 0.9;
+   /** So much of a block may as well be all of it. Paths and farmland have a little less, and beside grass one sees that. */
+   private static final double NEARLY_WHOLE = 0.94;
    private static final int SHAPED = 1;
    private static final int SHUT = 2;
    private static final int COVERS = 2;
@@ -99,6 +100,11 @@ public final class Shapes {
    }
 
    private static int find(BlockState block) {
+      if (block.is(Blocks.GLASS)) {
+         // It fills its place, but one sees through it.
+         return SHAPED;
+      }
+
       boolean isOther = switch (block.getBlock()) {
          case LiquidBlock b -> true;
          case HugeMushroomBlock b -> true;
@@ -107,8 +113,6 @@ public final class Shapes {
          case VegetationBlock b -> true;
          case BaseFireBlock b -> true;
          case CactusBlock b -> true;
-         case PathBlock b -> true;
-         case FarmlandBlock b -> true;
          // The game doesn't draw these with a model in the chunk. Beds have one since 26.4, chests get a box of their own in the palette.
          case AbstractBannerBlock b -> true;
          case AbstractSkullBlock b -> true;
@@ -168,7 +172,9 @@ public final class Shapes {
          case AbstractBedBlock b -> true;
          case BellBlock b -> true;
          case AbstractChestBlock<?> b -> true;
-         default -> false;
+         case FarmlandBlock b -> true;
+         case PathBlock b -> true;
+         default -> block.is(Blocks.GLASS);
       };
    }
 

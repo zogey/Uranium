@@ -22,15 +22,15 @@ final class Floors {
    private long bytes;
 
    /**
-    * Exact ground is three times as large, takes twenty times as long, and the lists around it can come much later. So with fixed trees there is more room: 32 MB where Java may use 4 GB,
-    * 64 MB from 8 GB on. It only fills up where the land asks for it.
+    * Exact ground is three times as large, takes twenty times as long, and the lists around it can come much later. So with fixed trees there is more room: 128 MB where Java may use 4 GB,
+    * 256 MB from 8 GB on. It only fills up where the land asks for it.
     */
    private static long mostBytes() {
       if (ASKED_BYTES != null) {
          return ASKED_BYTES;
       }
 
-      return FixedTrees.isActive() ? Math.clamp(Runtime.getRuntime().maxMemory() / 128L, USUAL_BYTES, 4L * USUAL_BYTES) : USUAL_BYTES;
+      return FixedTrees.isActive() ? Math.clamp(Runtime.getRuntime().maxMemory() / 32L, USUAL_BYTES, 16L * USUAL_BYTES) : USUAL_BYTES;
    }
 
    /** True for the first who asks: that one has to see to it that the ground comes. */

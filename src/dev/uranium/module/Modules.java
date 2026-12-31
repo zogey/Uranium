@@ -829,6 +829,24 @@ public final class Modules {
          "The trees are other ones than before, as far away from the real ones as those. Real chunks stay as they are."
       );
       add(
+         "distant.hidden_land",
+         "Distant land, nothing behind hills",
+         "On OpenGL the graphics card says which pieces of distant land are behind something, real chunks too, and those aren't drawn. On Vulkan distant land does that in another way already.",
+         "The answer is up to four frames old. A piece that comes out from behind a hill in a very quick turn can be missing for so long."
+      );
+      add(
+         "distant.trees_at_once",
+         "Distant land, trees right from the start",
+         "Finer pieces of distant land come with their real trees at once. Without this many show guessed trees first, and those change into others while you look. Right after a flight 1 % of the picture was still wrong instead of 11 %.",
+         "Until a finer piece is finished, the coarser one stays in its place. In a very fast flight more of them are still missing than without this."
+      );
+      add(
+         "distant.loading",
+         "Distant land, there when you join",
+         "The loading screen of a single player world stays until distant land is finished all around you, and the world is paused for so long. Nobody has to watch it appear.",
+         "Joining a world takes longer, by a minute at most. What isn't there by then comes while you play."
+      );
+      add(
          "distant.server_first",
          "Distant land, the world first",
          "In a fast flight or after a far jump, while the chunks around you are late, distant land makes room for them. They come sooner, and frames are smoother. Measured on one laptop with 4 cores, at ten times the usual flying speed: the world stood still for up to about 2.5 seconds, without this for up to 13.",

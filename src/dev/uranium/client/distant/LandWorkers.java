@@ -18,6 +18,7 @@ import dev.uranium.distant.LandTile;
 import dev.uranium.distant.LandView;
 import dev.uranium.distant.Shading;
 import dev.uranium.thread.Priorities;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.lang.management.ManagementFactory;
@@ -84,7 +85,7 @@ final class LandWorkers {
    private final List<List<Place>> doubts = List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
    private final AtomicLongArray spent = new AtomicLongArray(20);
    private volatile @Nullable LandCard card;
-   private volatile LandWorkers.Wish wish = LandWorkers.Wish.of(0, new long[0], new BitSet(), new BitSet(), new BitSet(), new long[0], new LongOpenHashSet());
+   private volatile LandWorkers.Wish wish = LandWorkers.Wish.of(0, 0, new long[0], new BitSet(), new BitSet(), new BitSet(), new long[0], new LongOpenHashSet());
    private volatile int allowed = 1;
    private final AtomicInteger working = new AtomicInteger();
    private volatile boolean urgent;
@@ -319,7 +320,7 @@ final class LandWorkers {
 
    /** Whether the trees of a piece that is begun now grow without those of its neighbors, as long as isAgain doesn't say that it is made for them. Its crowns can end at its border then, so it is made again, see LandChoice. */
    static boolean growsAlone(boolean isWhole, boolean isAgain) {
-      return !isWhole && !isAgain;
+      return !LandChoice.ONCE && !isWhole && !isAgain;
    }
 
    /** Made only so that its crowns get whole, while other land isn't finished yet. Not by isEarly: a piece that nobody waits for any more keeps that when it leaves the picture. */
@@ -357,9 +358,13 @@ final class LandWorkers {
       this.want(0, keys, quick, planted, hung, arrived);
    }
 
-   /** first: so many of the keys are missing in the picture. */
    void want(int first, long[] keys, BitSet quick, BitSet planted, BitSet hung, LongList arrived) {
-      LandWorkers.Wish wish = LandWorkers.Wish.of(first, keys, quick, planted, hung, this.trees, this.anew(keys));
+      this.want(first, 0, keys, quick, planted, hung, arrived);
+   }
+
+   /** first: so many of the keys are missing in the picture. aimed: so many of those are what somebody looks at in a zoom. */
+   void want(int first, int aimed, long[] keys, BitSet quick, BitSet planted, BitSet hung, LongList arrived) {
+      LandWorkers.Wish wish = LandWorkers.Wish.of(first, aimed, keys, quick, planted, hung, this.trees, this.anew(keys));
       wish.arrived.addAll(arrived);
       this.wish = wish;
       LandCard card = this.card;
@@ -408,7 +413,7 @@ final class LandWorkers {
     * missing. Otherwise a jump or a turn took many times as long whenever the land from before still counted as settled.
     */
    private boolean lacksLists(LandTile tile) {
-      return this.plants != null && isLong(tile) && LandPlants.canShare(tile.level) && !this.plants.hasLists(tile);
+      return !LandChoice.ONCE && this.plants != null && isLong(tile) && LandPlants.canShare(tile.level) && !this.plants.hasLists(tile);
    }
 
    /** The count of those that are asked for, to which this piece belongs. */
@@ -449,10 +454,12 @@ final class LandWorkers {
             if (isAnew) {
                tile.isRepair = false;
                tile.canWait = false;
+               // Or it would still stand in the last row, behind all others.
+               tile.isForCrowns = false;
                if (tile.isNear) {
                   tile.withoutTrees |= !tile.stands && this.lacksLists(tile);
                } else {
-                  tile.isAlone = !tile.stands;
+                  tile.isAlone = !tile.stands && !LandChoice.ONCE;
                }
             }
 
@@ -867,6 +874,11 @@ final class LandWorkers {
 
    /** What is missing in the picture: first what the card has answered, then what nobody has begun. */
    private LandWorkers.@Nullable Task nextFirst() {
+      LandWorkers.Task aimed = this.nextAimed();
+      if (aimed != null) {
+         return aimed;
+      }
+
       for (LandCard.Answer answer : this.firstAnswers) {
          // The ground for its trees can still be on its way. Then others go on instead of asking for it again and again.
          if ((this.plants == null || !this.plants.isWaiting(answer.question().tile())) && this.firstAnswers.remove(answer)) {
@@ -878,6 +890,43 @@ final class LandWorkers {
          LandWorkers.Wish wish = this.wish;
          int at = wish.next.getAndIncrement();
          LandWorkers.Task task = at < wish.missing ? this.begun(wish, at, true) : null;
+         if (task != null) {
+            return task;
+         }
+      }
+
+      return null;
+   }
+
+   /** What somebody looks at in a zoom, in its order. In the usual one it waits behind all answers that came before. */
+   private LandWorkers.@Nullable Task nextAimed() {
+      LandWorkers.Wish wish = this.wish;
+
+      while (!wish.aimed.isEmpty()) {
+         LandCard.Answer best = null;
+         int place = Integer.MAX_VALUE;
+
+         for (LandCard.Answer answer : this.firstAnswers) {
+            int here = wish.aimed.get(answer.question().key());
+            if (here < place && (this.plants == null || !this.plants.isWaiting(answer.question().tile()))) {
+               best = answer;
+               place = here;
+            }
+         }
+
+         if (best == null) {
+            break;
+         }
+
+         if (this.firstAnswers.remove(best)) {
+            return task(best, true);
+         }
+      }
+
+      while (this.wish.next.get() < this.wish.aimed.size() && this.hasFirst()) {
+         LandWorkers.Wish now = this.wish;
+         int at = now.next.getAndIncrement();
+         LandWorkers.Task task = at < now.missing ? this.begun(now, at, true) : null;
          if (task != null) {
             return task;
          }
@@ -915,10 +964,10 @@ final class LandWorkers {
 
    /**
     * The answers for so many pieces may be under way at once. Each batch of the card is only free again when all its pieces are made, and pieces that wait for the ground of lists hold it. As long as
-    * land is missing they grow alone and wait for nothing. Then 16 are too few at 30 frames a second, where an answer takes 100 ms and most threads have nothing to do.
+    * land is missing, 16 are too few at 30 frames a second, where an answer takes 100 ms and most threads have nothing to do.
     */
    private int mostLong() {
-      return !this.isSettled && this.hasIdleThreads() ? MOST_LONG_ALONE : MOST_LONG;
+      return DistantLand.isAwaited() || !this.isSettled && this.hasIdleThreads() ? MOST_LONG_ALONE : MOST_LONG;
    }
 
    private boolean hasIdleThreads() {
@@ -985,7 +1034,7 @@ final class LandWorkers {
 
          try {
             this.work(task, colors);
-         } catch (RuntimeException | LinkageError | StackOverflowError e) {
+         } catch (RuntimeException | LinkageError | StackOverflowError | OutOfMemoryError e) {
             this.complain(tile(task.key, false), e);
             if (this.isRepair(task)) {
                this.fail(task.key);
@@ -1090,7 +1139,7 @@ final class LandWorkers {
             // What stands there with whole crowns stays until the new one has whole ones too, whatever that is made for.
             tile.stands = !isFirst && this.whole.contains(key);
             boolean isForBuilding = !isFirst && this.building.contains(key);
-            boolean isExact = !isFirst && this.exact.contains(key);
+            boolean isExact = LandChoice.ONCE || !isFirst && this.exact.contains(key);
             // One that is made for its building doesn't wait for lists as well, unless its crowns are whole already. With fixed trees it keeps the trees that it has, or they would be cut again.
             tile.isAlone = !tile.stands && !isExact && !(isForBuilding && tile.exactLists != null) && growsAlone(isWhole, this.hasView && this.wish.lonely.contains(key)) || isFirst && this.lacksLists(tile);
             tile.isForCrowns = !isWhole && !tile.isAlone && !tile.stands && !isForBuilding && !isExact;
@@ -1172,7 +1221,7 @@ final class LandWorkers {
          }
 
          long start = System.nanoTime();
-         if (right && tile.isFirst && this.plants.lacksBuildings(tile)) {
+         if (right && tile.isFirst && !LandChoice.ONCE && this.plants.lacksBuildings(tile)) {
             // Missing in the picture: rather with trees of its own now, and once more with those of the lists when nothing is missing any more.
             hurry(tile);
          }
@@ -1429,12 +1478,19 @@ final class LandWorkers {
     * for another reason now.
     */
    private record Wish(
-      int missing, LongOpenHashSet first, long[] keys, BitSet quick, BitSet planted, BitSet hung, long[] trees, LongOpenHashSet lonely, LongOpenHashSet anew,
+      int missing, Long2IntOpenHashMap aimed, LongOpenHashSet first, long[] keys, BitSet quick, BitSet planted, BitSet hung, long[] trees, LongOpenHashSet lonely, LongOpenHashSet anew,
       AtomicInteger next, AtomicInteger others, AtomicInteger nextTree, Set<Long> arrived
    ) {
-      static LandWorkers.Wish of(int missing, long[] keys, BitSet quick, BitSet planted, BitSet hung, long[] trees, LongOpenHashSet anew) {
+      static LandWorkers.Wish of(int missing, int aimed, long[] keys, BitSet quick, BitSet planted, BitSet hung, long[] trees, LongOpenHashSet anew) {
+         Long2IntOpenHashMap places = new Long2IntOpenHashMap();
+         places.defaultReturnValue(Integer.MAX_VALUE);
+
+         for (int i = 0; i < aimed; i++) {
+            places.put(keys[i], i);
+         }
+
          return new LandWorkers.Wish(
-            missing, new LongOpenHashSet(keys, 0, missing), keys, quick, planted, hung, trees, new LongOpenHashSet(trees), anew, new AtomicInteger(), new AtomicInteger(missing),
+            missing, places, new LongOpenHashSet(keys, 0, missing), keys, quick, planted, hung, trees, new LongOpenHashSet(trees), anew, new AtomicInteger(), new AtomicInteger(missing),
             new AtomicInteger(), ConcurrentHashMap.newKeySet()
          );
       }

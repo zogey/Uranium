@@ -507,13 +507,14 @@ final class LandBlocks {
    }
 
    /**
-    * A block that was seen between a footing and its top (Middle): air, a shape or a whole block. Blocks without a shape of their own are whole, as the
+    * A block that was seen between a footing and its top (Middle): air, a shape or a whole block. Ground without a shape of its own is whole, as the
     * highest one is. Where there is no kind left for it, it stays what the column draws.
     */
    void putMiddle(int column, int y, BlockState block) {
       if (this.isOutside(y)) {
          return;
-      } else if (block.isAir()) {
+      } else if (block.isAir() || !Shapes.isVisited(block) && !SurfaceReader.isGround(block)) {
+         // Grass, a torch or a carpet below the arm of a fence would be a whole block.
          this.dig(column, y);
       } else if (!this.hasKindFor(block)) {
          return;

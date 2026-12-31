@@ -113,7 +113,7 @@ final class LandPaints implements AutoCloseable {
    private void put(int at, LandPaints.@Nullable Layer layer) {
       if (layer != null) {
          this.all[at] = layer.x | layer.y << 16;
-         this.all[at + 1] = layer.width | layer.height << 16;
+         this.all[at + 1] = layer.width | (layer.way & 3) << 14 | layer.height << 16 | (layer.way >> 2) << 31;
       }
    }
 
@@ -158,7 +158,11 @@ final class LandPaints implements AutoCloseable {
       this.buffer.close();
    }
 
-   record Layer(int x, int y, int width, int height, boolean tinted) {
+   /** way: how the picture lies on the face, see BlockPalette.turned. A picture is never 16384 pixels wide, so the shader finds it in the free bits of the size. */
+   record Layer(int x, int y, int width, int height, boolean tinted, int way) {
+      Layer turned(int way) {
+         return new LandPaints.Layer(this.x, this.y, this.width, this.height, this.tinted, way);
+      }
    }
 
    private record Paint(LandPaints.Layer base, LandPaints.@Nullable Layer over, boolean turns, int look, int tint, long box) {

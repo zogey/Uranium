@@ -121,7 +121,7 @@ final class LandOrder {
       table[at + 4] = Float.floatToRawIntBits((float)(piece.box.maxX - this.originX));
       table[at + 5] = Float.floatToRawIntBits((float)piece.box.maxY);
       table[at + 6] = Float.floatToRawIntBits((float)(piece.box.maxZ - this.originZ));
-      table[at + 7] = LandView.level(piece.key) & 31 | (shape.seams() > 0 ? 32 : 0) | (shape.hasHangings() ? 64 : 0);
+      table[at + 7] = LandView.level(piece.key) & 31 | (shape.seams() > 0 ? 32 : 0) | (shape.hasHangings() ? 64 : 0) | (shape.hasShapes() ? 256 : 0);
       table[at + 8] = LandView.tileX(piece.key);
       table[at + 9] = LandView.tileZ(piece.key);
 

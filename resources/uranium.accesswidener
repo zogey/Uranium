@@ -244,3 +244,4 @@ accessible field net/minecraft/server/level/LoadingChunkTracker MAX_LEVEL I
 mutable field net/minecraft/server/level/LoadingChunkTracker MAX_LEVEL I
 accessible field net/minecraft/server/level/ChunkTaskPriorityQueue PRIORITY_LEVEL_COUNT I
 mutable field net/minecraft/server/level/ChunkTaskPriorityQueue PRIORITY_LEVEL_COUNT I
+accessible method net/minecraft/world/level/chunk/storage/RegionFileStorage getRegionFile (Lnet/minecraft/world/level/ChunkPos;Z)Lnet/minecraft/world/level/chunk/storage/RegionFile;

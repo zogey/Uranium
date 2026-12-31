@@ -224,8 +224,8 @@ void main() {
     bool seam = covers == 1 || !isFar && (meta & 32u) != 0u && realCovers(tile, level, 1) > 0;
     vec3 ahead = aheadAndPlain.xyz * mix(high, low, greaterThan(aheadAndPlain.xyz, vec3(0.0)));
     // Vines have holes, which only this kind leaves open. Further away they are not drawn at all.
-    // Bit 128: it comes or goes softly, pixel by pixel.
-    uint kind = covers != 0 || (meta & 128u) != 0u || (meta & 64u) != 0u && near < 0.15 * aheadAndPlain.w ? HOLE : isFar && ahead.x + ahead.y + ahead.z > aheadAndPlain.w ? FAR : PLAIN;
+    // Bit 128: it comes or goes softly, pixel by pixel. Bit 256: it shows blocks in their real shape, and bars without holes would be a wall.
+    uint kind = covers != 0 || (meta & 128u) != 0u || (meta & 256u) != 0u || (meta & 64u) != 0u && near < 0.15 * aheadAndPlain.w ? HOLE : isFar && ahead.x + ahead.y + ahead.z > aheadAndPlain.w ? FAR : PLAIN;
     uint state = 1u + kind;
     state |= high.z > 0.0 ? 1u << 4 : 0u;
     state |= high.x > 0.0 ? 1u << 5 : 0u;

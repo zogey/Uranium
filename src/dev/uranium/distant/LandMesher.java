@@ -844,7 +844,7 @@ public final class LandMesher {
          }
 
          if (this.isHollow(here)) {
-            belowSeam(seams, this.tile, this.colors, direction, x, z, here, next, this.beside(next, this.below[here]));
+            belowSeam(seams, this.tile, this.colors, direction, x, z, here, next, this.beside(next, this.below[here]), false);
          }
 
          seams.done();
@@ -1050,8 +1050,11 @@ public final class LandMesher {
       return this.isHollow(here) ? Math.max(bottom, this.hollows.roof[here]) : bottom;
    }
 
-   /** The seam of the ground below the air of a column. end: one above the highest block of the land beside it. Beside water it is as dark as the bed there. */
-   static void belowSeam(Seams seams, LandTile tile, LandColors colors, int direction, int x, int z, int here, int next, int end) {
+   /**
+    * The seam of the ground below the air of a column. end: one above the highest block of the land beside it. Beside water it is as dark as the bed there.
+    * isClear: one looks into the sea, so its seam begins at the bed (Beds), or it would stand in the water as a wall.
+    */
+   static void belowSeam(Seams seams, LandTile tile, LandColors colors, int direction, int x, int z, int here, int next, int end, boolean isClear) {
       Hollows hollows = tile.hollows;
       BlockState block = hollows.top[here];
       if (block == null || hollows.ground[here] == LandTile.NONE) {
@@ -1064,6 +1067,11 @@ public final class LandMesher {
       if (hollows.isWet(here)) {
          int depth = hollows.water[here] - hollows.ground[here];
          int color = colors.below(colors.top(block, tile.biome[here], blockX, blockZ), depth);
+         if (isClear && Beds.isSeaBelow(hollows, here)) {
+            seams.below(top - depth, top - depth - SEAM, depth >= LandBlocks.DARK_FROM ? BlockMesher.DARK_GROUND : color, false, false);
+            return;
+         }
+
          seams.below(top, top - depth - SEAM, color, hollows.wet[here].getBlock() instanceof LiquidBlock, false);
       } else {
          int from = end <= LandTile.NONE + 1 ? top : Math.min(top, end);

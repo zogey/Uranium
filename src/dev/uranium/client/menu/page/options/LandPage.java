@@ -2,7 +2,6 @@ package dev.uranium.client.menu.page.options;
 
 import dev.uranium.client.distant.DistantLand;
 import dev.uranium.client.distant.Range;
-import dev.uranium.client.distant.UltraTrees;
 import dev.uranium.client.menu.layout.Arrangement;
 import dev.uranium.client.menu.layout.Rows;
 import dev.uranium.client.menu.page.Make;
@@ -55,13 +54,6 @@ public final class LandPage extends SettingsPage {
             on -> Optimizations.choose("generation.fixed_trees", on)
          ).lockedBecause(DistantSettings::whyNoFixedTrees)
       );
-      if (DistantQuality.HAS_ULTRA) {
-         Widget ultra = Make.toggle("uranium.quality.ultra_trees", "uranium.quality.ultra_trees", UltraTrees::isOn, UltraTrees::turn)
-            .lockedBecause(DistantSettings::whyLocked);
-         String what = ultra.tip();
-         rows.add(ultra.withTip(() -> UltraTrees.whyNothing().isEmpty() ? what : UltraTrees.whyNothing() + " " + what));
-      }
-
       rows.add(this.link("uranium.quality.sky", "uranium.quality.sky", () -> new SkyPage(this)));
       rows.add(this.link("uranium.quality.advanced", "uranium.quality.advanced", () -> new LandAdvancedPage(this)));
    }

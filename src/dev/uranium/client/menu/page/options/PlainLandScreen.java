@@ -2,7 +2,6 @@ package dev.uranium.client.menu.page.options;
 
 import dev.uranium.client.distant.DistantLand;
 import dev.uranium.client.distant.Range;
-import dev.uranium.client.distant.UltraTrees;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.MultiLineTextWidget;
@@ -33,15 +32,6 @@ public final class PlainLandScreen extends PlainSettingsScreen {
          this.cycle(Joined.fadeIn(this.options), () -> ""),
          this.part("uranium.quality.fixed_trees", "generation.fixed_trees", DistantSettings.areTreesFixed(), DistantSettings::whyNoFixedTrees)
       );
-      if (DistantQuality.HAS_ULTRA) {
-         OptionInstance<Boolean> trees = PlainVideoScreen.toggle("uranium.quality.ultra_trees", UltraTrees.isOn(), on -> {
-            UltraTrees.turn(on);
-            this.refresh();
-         });
-         this.big(new Setting("uranium.quality.ultra_trees", trees, PlainSettingsScreen::whyNoLand, UltraTrees::whyNothing));
-         this.follow(trees, UltraTrees::isOn);
-      }
-
       this.list.addSmall(
          this.link("uranium.quality.sky", () -> new PlainSkyScreen(this, this.options)),
          this.link("uranium.quality.advanced", () -> new PlainAdvancedScreen(this, this.options))

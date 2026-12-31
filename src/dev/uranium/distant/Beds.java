@@ -39,7 +39,7 @@ final class Beds {
 
    private static boolean isAnyWet(LandTile tile) {
       for (int i = 0; i < tile.water.length; i++) {
-         if (tile.water[i] != LandTile.NONE && tile.water[i] > tile.ground[i] || tile.isIceberg(i)) {
+         if (tile.water[i] != LandTile.NONE && tile.water[i] > tile.ground[i] || tile.isIceberg(i) || tile.hollows != null && tile.hollows.has(i) && isSeaBelow(tile.hollows, i)) {
             return true;
          }
       }
@@ -47,10 +47,10 @@ final class Beds {
       return false;
    }
 
-   /** Explored ice or water with air below it. The water it hangs over has the bed. */
+   /** Explored ice or water with air below it, or land that hangs in the air above water, like an island. The water below has the bed. */
    private boolean isBridge(int i) {
       Hollows hollows = this.tile.hollows;
-      return hollows != null && hollows.has(i) && hollows.roof[i] > this.tile.ground[i] && this.tile.water[i] > this.tile.ground[i];
+      return hollows != null && hollows.has(i) && (hollows.roof[i] > this.tile.ground[i] && this.tile.water[i] > this.tile.ground[i] || this.tile.water[i] <= this.tile.ground[i] && isSeaBelow(hollows, i));
    }
 
    private int water(int i) {
@@ -230,7 +230,13 @@ final class Beds {
 
       for (int x = 0; x < SIZE; x++) {
          for (int z = 0; z < SIZE; z++) {
-            int ground = this.tile.bed(LandTile.index(x, z));
+            int i = LandTile.index(x, z);
+            int ground = this.tile.bed(i);
+            // Below an island the floor belongs to the land it hangs over, or there would be none in a tile that lies below it as a whole.
+            if (ground != LandTile.NONE && this.tile.hollows != null && this.tile.hollows.has(i) && this.tile.hollows.ground[i] != LandTile.NONE) {
+               ground = Math.min(ground, this.tile.hollows.ground[i]);
+            }
+
             if (ground == LandTile.NONE) {
                return;
             }

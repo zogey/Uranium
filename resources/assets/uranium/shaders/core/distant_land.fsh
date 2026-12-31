@@ -132,7 +132,11 @@ bool isReal(ivec3 section) {
 #ifndef FAR_LAND
 // One texture of the atlas. Never reads the ones next to it.
 vec4 layer(uvec2 where, vec2 inside, float blocks) {
-    vec2 size = vec2(where.y & 0xFFFFu, where.y >> 16);
+    // The highest bits say how the picture lies on the face, see BlockPalette.turned.
+    inside = (where.y & 0x4000u) != 0u ? inside.yx : inside;
+    inside.x = (where.y & 0x8000u) != 0u ? 1.0 - inside.x : inside.x;
+    inside.y = (where.y & 0x80000000u) != 0u ? 1.0 - inside.y : inside.y;
+    vec2 size = vec2(where.y & 0x3FFFu, where.y >> 16 & 0x7FFFu);
     float level = log2(max(blocks * size.x, 1.0));
     vec2 texel = level > 0.0 ? inside * size : floor(inside * size) + 0.5;
     vec2 edge = min(vec2(0.5 * exp2(ceil(level))), size * 0.5);
@@ -173,6 +177,10 @@ vec3 textured(float blocks) {
 #ifdef HOLE
     if ((landPaint.y & 1 << 27) != 0) {
         solid = base.a;
+#ifdef SHAPES
+        // From afar the frame of glass is thinner than a pixel. Then so many pixels show it as it covers of the block, or it would be gone all at once.
+        solid += (landPaint.y & 1 << 29) != 0 ? (0.5 - dots()) * smoothstep(0.0625, 0.125, blocks) : 0.0;
+#endif
         return base.rgb * ((paint.x & 0x20000u) != 0u ? tint : vec3(1.0));
     }
 
@@ -287,7 +295,12 @@ vec3 painted(float blocks) {
     }
 #endif
     float plain = smoothstep(0.35, 0.8, blocks);
+#if defined(HOLE) && defined(SHAPES)
+    // Its picture also says where it has holes, and it has them from any distance.
+    if (plain == 1.0 && (landPaint.y & 1 << 27) == 0) {
+#else
     if (plain == 1.0) {
+#endif
         return landColor;
     }
 
@@ -406,9 +419,11 @@ void main() {
     // Up to the last real chunk the fog is the game's own. From there it gets thicker until the end of the land.
     // The land ends far out, not far down: from high up, what is below you is as clear as before.
     float distance = length(fromCamera);
-    float near = linear_fog_value(distance, FogEnvironmentalStart, FogEnvironmentalEnd);
-    float far = mix(LandFog.z, 1.0, clamp((length(fromCamera.xz) - LandFog.x) / max(LandFog.y - LandFog.x, 1.0), 0.0, 1.0));
-    float fog = distance < LandFog.x ? near : far;
+    // Real chunks do get the fog of their height. So beside them land has it too, and loses it further out. From higher up than they reach the game draws none.
+    float onMap = length(fromCamera.xz);
+    float real = linear_fog_value(length(vec2(min(onMap, LandFog.x), fromCamera.y)), FogEnvironmentalStart, FogEnvironmentalEnd);
+    float start = mix(real, LandFog.z, max(smoothstep(1.0, 3.0, onMap / max(LandFog.x, 1.0)), smoothstep(0.95, 1.05, abs(fromCamera.y) / max(LandFog.x, 1.0))));
+    float fog = mix(start, 1.0, clamp((onMap - LandFog.x) / max(LandFog.y - LandFog.x, 1.0), 0.0, 1.0));
     if (LandWaves.w > 0) {
         // What comes through the fog still has to come through the haze. The larger of the two would leave nothing of a light one.
         float haze = float(LandWaves.w) * 0.001 * (1.0 - exp(-max(length(fromCamera.xz) - LandFog.x, 0.0) / float(LandWaves.z)));

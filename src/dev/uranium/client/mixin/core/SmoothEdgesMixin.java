@@ -21,6 +21,11 @@ abstract class SmoothEdgesMixin {
    @Final
    private GameRenderState gameRenderState;
 
+   @Inject(method = "resetData", at = @At("TAIL"))
+   private void uranium$leaveWorld(CallbackInfo ci) {
+      SmoothEdges.leaveWorld();
+   }
+
    @Inject(
       method = "renderLevel",
       at = @At(

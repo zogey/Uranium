@@ -5,7 +5,6 @@ import dev.uranium.client.distant.CalmLand;
 import dev.uranium.client.distant.Detail;
 import dev.uranium.client.distant.LandShading;
 import dev.uranium.client.distant.SoftChanges;
-import dev.uranium.client.distant.UltraTrees;
 import dev.uranium.client.menu.page.Words;
 import dev.uranium.distant.BlendedColors;
 import dev.uranium.distant.CalmColors;
@@ -44,11 +43,13 @@ final class Joined {
 
 	/** Low, Medium, High and Ultra. */
 	static Joined quality() {
-		return quality(Optimizations.isOnByItself(LandBuildings.NAME), DistantQuality.steps(DistantQuality.HAS_ULTRA));
+		return quality(Optimizations.isOnByItself(LandBuildings.NAME));
 	}
 
 	/** @param canBeExact false beside a mod that is in the way of Exact Buildings, or after they failed: then no step looks at them */
-	static Joined quality(boolean canBeExact, List<DistantQuality> steps) {
+	static Joined quality(boolean canBeExact) {
+		boolean canHaveStairs = canBeExact && Optimizations.isWanted("distant.plants");
+		List<DistantQuality> steps = DistantQuality.steps(canHaveStairs);
 		return new Joined("uranium.quality.level", steps.size(), () -> "", joined -> {
 			List<Presets.Part<?>> parts = new ArrayList<>();
 			parts.add(new Presets.Part<>(Detail::pixels, Detail::choosePixels, steps.stream().map(DistantQuality::pixels).toList()));
@@ -57,12 +58,8 @@ final class Joined {
 				parts.add(joined.part(LandBuildings.NAME, steps.stream().map(DistantQuality::exactBuildings).toList()));
 			}
 
-			if (canBeExact && Optimizations.isWanted("distant.plants") && steps.stream().anyMatch(step -> Boolean.TRUE.equals(step.stairsAndFences()))) {
+			if (canHaveStairs) {
 				parts.add(joined.part(Shapes.NAME, steps.stream().map(DistantQuality::stairsAndFences).toList()));
-			}
-
-			if (steps.stream().anyMatch(DistantQuality::ultraTrees)) {
-				parts.add(new Presets.Part<>(UltraTrees::isOn, UltraTrees::turn, steps.stream().map(DistantQuality::ultraTrees).toList()));
 			}
 
 			return parts;

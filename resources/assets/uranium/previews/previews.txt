@@ -39,5 +39,3 @@ uranium.quality.buildings exact
 uranium.quality.buildings full
 uranium.quality.exact_buildings off
 uranium.quality.exact_buildings on
-uranium.quality.ultra_trees off
-uranium.quality.ultra_trees on

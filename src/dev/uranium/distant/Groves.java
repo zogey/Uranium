@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
  * both kinds, because far away nobody can tell them apart, see LandPlants.isExact.
  */
 final class Groves {
-   private static final long USUAL_BYTES = Math.clamp(Long.getLong("uranium.distant.trees_mb", 32L), 0L, 1024L) << 20;
+   private static final long USUAL_BYTES = Math.clamp(Long.getLong("uranium.distant.trees_mb", Math.clamp(Runtime.getRuntime().maxMemory() >> 25, 32L, 128L)), 0L, 1024L) << 20;
    static volatile boolean keepsMore;
    private final Map<Groves.Place, Groves.Slot> known = new LinkedHashMap<>(16, 0.75F, true);
    private final Set<Groves.Place> there = ConcurrentHashMap.newKeySet();
