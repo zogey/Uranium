@@ -18,6 +18,8 @@ Fabric API isnt needed for Uranium itself. Sodium and Lithium can stay because U
 
 ## Found a bug?
 
+Press H in the game when you see it. It saves a picture and a text into the folder `uranium-reports`, so put both into your issue. Nothing is sent by itself, but look into it first because it shows where you are and the seed of your own world.
+
 Tell us in the issues with the Bug form, and a `latest.log` plus a screenshot helps us a lot. In [CONTRIBUTING.md](CONTRIBUTING.md) we wrote how you can find which part is causing it.
 
 If its something dangerous like stealing a login then dont post it in the issues, use [SECURITY.md](SECURITY.md) for that.

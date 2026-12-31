@@ -8,7 +8,8 @@ You may use an AI for your report or your code. We use AI agents ourselves. The 
 
 1. Try the newest version first and look if somebody has reported it already.
 2. Switch Uranium's parts off one by one until the bug is gone (Options, Video Settings, Uranium Settings, Optimizations). The last part you switched off is the most useful thing you can tell us.
-3. Open an issue with the **Bug** form and add your `latest.log`.
+3. Press **H** in the game while you see the bug. It saves a picture and a text into `uranium-reports` in your game folder. You can change the key in Key Binds. Look into the text first, it shows your position and, in your own world, its seed.
+4. Open an issue with the **Bug** form and add the picture, the text and your `latest.log`.
 
 Is the game slow? Use the **Slow or stuttering** form. It asks for the numbers we need.
 
