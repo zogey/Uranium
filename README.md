@@ -10,6 +10,12 @@ There is more than FPS in it though. Distant Land shows terrain way past your re
 
 **Its still in testing** so expect some bugs and please backup your world first.
 
+## Forked ports
+
+| Contributor | Version/Loader | Link |
+| --- | --- | ---|
+| `sheeno123` | 1.20.1 (Fabric/Forge-47), 1.21.1 (Neoforge 21.1, Fabric) | [Repository](https://github.com/sheeno123/Uranium/tree/backports) |
+
 ## Install
 
 Get Fabric Loader 0.20 or newer for 26.4.1 (with Java 25) and put the jar in your mods folder, but remove the old Uranium jar if you had one before.
