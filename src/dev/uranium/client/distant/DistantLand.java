@@ -197,6 +197,11 @@ public final class DistantLand {
    private static final long AFTER_ZOOM = 5000L;
    private long zoomedUntil;
    private int zoomedTurn;
+   private static final long STILL_FOR_DETAIL = 2000L;
+   private long stillSince;
+   private Vec3 lastEye = Vec3.ZERO;
+   private final Quaternionf lastFacing = new Quaternionf();
+   private float lastScale;
    private int detail;
    private double finest = Double.MAX_VALUE;
    /** So many times it did not fit into its memory and got coarser. */
@@ -1216,12 +1221,21 @@ public final class DistantLand {
          }
       }
 
+      // The view can move while a choice is on its way, and pieces can arrive while the view stands still.
+      float scale = Math.abs(camera.projectionMatrix.m11()) * Minecraft.getInstance().getWindow().getHeight() / 2.0F;
+      if (scale != this.lastScale || !camera.pos.equals(this.lastEye) || !camera.orientation.equals(this.lastFacing)) {
+         this.lastScale = scale;
+         this.lastEye = camera.pos;
+         this.lastFacing.set(camera.orientation);
+         this.stillSince = now;
+      }
+
       // A finished piece that waits for the choice before goes in first, otherwise there would always be another choice to wait for.
       if (this.choice == null && this.deferred == null && (!Testing.isLandStill() || this.chosen.isEmpty())) {
          double height = Math.max(0.0, camera.pos.y - 200.0);
          boolean moved = !(Math.abs(camera.pos.x - this.lookedAtX) + Math.abs(camera.pos.z - this.lookedAtZ) + Math.abs(height - this.lookedAtHeight) < 8.0);
          double closer = Zoom.times(camera.projectionMatrix.m11());
-         double pixels = Math.abs(camera.projectionMatrix.m11()) * Minecraft.getInstance().getWindow().getHeight() / 2.0F / closer;
+         double pixels = scale / closer;
          this.focal = pixels;
          if (closer == 1.0 ? this.times != 1.0 : Math.abs(closer / this.times - 1.0) > 0.25) {
             this.finest = Double.MAX_VALUE;
@@ -1243,14 +1257,16 @@ public final class DistantLand {
          boolean zoomed = wanted > this.detail * 1.25F
             || wanted < this.detail * 0.8F
             || closer != this.times && (closer == 1.0 || Math.abs(closer / this.times - 1.0) > 0.25);
+         // Keep small changes cheap while moving. At rest the same field of view should give the same detail.
+         boolean settle = closer == 1.0 && wanted != this.detail && now - this.stillSince >= STILL_FOR_DETAIL;
          Vector3f direction = new Vector3f(0.0F, 0.0F, -1.0F).rotate(camera.orientation);
          boolean turned = (this.times > 1.0 || this.workers.left() > 0) && direction.distance(this.direction) * this.times > 0.1F;
          if (this.lookAgain != 0L && now > this.lookAgain || this.workers.hasDropped()) {
             this.changed = true;
          }
 
-         if (moved || zoomed || (this.changed || turned) && now - this.lookedAt >= 50L) {
-            if (zoomed || this.detail == 0) {
+         if (moved || zoomed || settle || (this.changed || turned) && now - this.lookedAt >= 50L) {
+            if (zoomed || settle || this.detail == 0) {
                this.detail = wanted;
                this.times = closer;
             }
