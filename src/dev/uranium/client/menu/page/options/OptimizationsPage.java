@@ -41,7 +41,7 @@ final class OptimizationsPage extends Page {
    }
 
    private Widget row(Module module) {
-      return new Toggle(module.id(), module.name(), Make.onOrOff(), () -> Optimizations.isWanted(module), on -> this.choose(module, on))
+      return new Toggle(module.id(), Optimizations.text(module.name()), Make.onOrOff(), () -> Optimizations.isWanted(module), on -> this.choose(module, on))
          .withTip(Optimizations.describe(module));
    }
 

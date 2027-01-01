@@ -92,12 +92,16 @@ final class Optimizations {
       return describe(module, STATES.get(module.id()));
    }
 
+   static String text(String value) {
+      return value.startsWith("uranium.") ? Words.ours(value) : value;
+   }
+
    private static String describe(Module module, ModuleStates.State now) {
       return switch (now.reason()) {
          case OTHER_MOD -> Words.ours("uranium.optimizations.other_mod", nameOf(now.otherMod()));
          case OVERLAP -> Words.ours("uranium.optimizations.overlap", nameOf(now.otherMod()));
          case FAILED -> Words.ours("uranium.optimizations.failed");
-         default -> module.what();
+         default -> text(module.what());
       };
    }
 

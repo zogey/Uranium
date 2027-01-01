@@ -216,6 +216,8 @@
 	"uranium.performance.optimizations": "Optimizations",
 	"uranium.optimizations": "Optimizations",
 	"uranium.optimizations.on": "%s of %s on",
+	"uranium.optimizations.tree_biomes": "Distant land, ground under trees",
+	"uranium.optimizations.tree_biomes.tip": "Reuses the positions of nearby biome samples while finding the blocks under distant trees. Each block still gets its own biome.",
 	"uranium.optimizations.restart": "Restart the game to apply your changes.",
 	"uranium.optimizations.not_saved": "Could not save this.",
 	"uranium.optimizations.other_mod": "Off because %s already does this.",

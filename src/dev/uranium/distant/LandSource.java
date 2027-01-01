@@ -2,6 +2,7 @@ package dev.uranium.distant;
 
 import dev.uranium.Uranium;
 import dev.uranium.generation.trees.FixedTrees;
+import dev.uranium.mixin.UraniumMixinPlugin;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
@@ -50,6 +51,7 @@ import net.minecraft.world.level.levelgen.material.rule.MaterialRule.HolderHolde
 import org.jspecify.annotations.Nullable;
 
 public final class LandSource {
+   private static final boolean TREE_BIOMES = UraniumMixinPlugin.states().isOn("distant.tree_biomes");
    private static final int QUART = 4;
    private static final int ABOVE_GUESS = 32;
    private static final float CLEAR_AIR = -0.3F;
@@ -794,7 +796,7 @@ public final class LandSource {
             } else if (y > bed) {
                continue;
             } else {
-               Holder<Biome> biome = nearby.at(blockX, y, blockZ);
+               Holder<Biome> biome = nearby.column == null ? nearby.at(blockX, y, blockZ) : nearby.column.at(blockX, y, blockZ);
                int below = blocks == null || isRaised ? 8 : blocks.rowDown(blocks.before, column, y, 8);
                below = below == 8 ? 64 : below;
                block = book.block(biome, y, above, below, water);
@@ -1003,6 +1005,7 @@ public final class LandSource {
       private final Holder<Biome>[] found;
       private final int[] heights;
       private final @Nullable BiomeManager moved;
+      private final @Nullable BiomeColumn column;
       private @Nullable Holder<Biome> instead;
 
       Nearby(SamplerContext context, LandTile tile, @Nullable CardLand card) {
@@ -1030,7 +1033,15 @@ public final class LandSource {
          }
 
          this.biomes = LandSource.this.biomes.createResolver(formulas.climate(own));
-         this.moved = tile.step < 4 ? new BiomeManager(this::find, BiomeManager.obfuscateSeed(LandSource.this.state.seed())) : null;
+         if (tile.step < 4) {
+            long seed = BiomeManager.obfuscateSeed(LandSource.this.state.seed());
+            NoiseBiomeResolver source = this::find;
+            this.moved = new BiomeManager(source, seed);
+            this.column = TREE_BIOMES && tile.isForTrees ? new BiomeColumn(source, seed) : null;
+         } else {
+            this.moved = null;
+            this.column = null;
+         }
       }
 
       Holder<Biome> at(int blockX, int blockY, int blockZ) {

@@ -857,6 +857,12 @@ public final class Modules {
          "The trees are other ones than before, as far away from the real ones as those. Real chunks stay as they are."
       );
       add(
+         "distant.tree_biomes",
+         "uranium.optimizations.tree_biomes",
+         "uranium.optimizations.tree_biomes.tip",
+         "Only the offsets of the same corners are reused. Each block still chooses its own nearest biome sample, in the same order."
+      );
+      add(
          "distant.hidden_land",
          "Distant land, nothing behind hills",
          "On OpenGL the graphics card says which pieces of distant land are behind something, real chunks too, and those aren't drawn. On Vulkan distant land does that in another way already.",
