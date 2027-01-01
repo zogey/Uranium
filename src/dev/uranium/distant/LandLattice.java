@@ -1,5 +1,6 @@
 package dev.uranium.distant;
 
+import dev.uranium.mixin.UraniumMixinPlugin;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
 import java.util.List;
@@ -9,6 +10,7 @@ import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.NoiseRouter;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.Beardifier.Rigid;
+import net.minecraft.world.level.levelgen.densityfunction.DensityBuffer;
 import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
 import net.minecraft.world.level.levelgen.densityfunction.DensitySampler;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
@@ -27,6 +29,8 @@ import net.minecraft.world.level.levelgen.structure.pools.JigsawJunction;
 import org.jspecify.annotations.Nullable;
 
 final class LandLattice {
+   private static final boolean BUILDING_GROUND = UraniumMixinPlugin.states().isOn("distant.building_ground")
+      && UraniumMixinPlugin.states().isOn("generation.beards");
    /** The game works out tunnels at places this far apart, whatever the ground does. */
    private static final int NOODLE_WIDE = 4;
    private static final int NOODLE_TALL = 8;
@@ -65,6 +69,7 @@ final class LandLattice {
    private int[] low = new int[0];
    private int[] first = new int[0];
    private int[] queue = new int[0];
+   private @Nullable DensityBuffer adjustments;
 
    LandLattice(RandomState state, NoiseRouter router, int minY, int height) {
       LandLattice.Ground ground = this.ground = LandLattice.Ground.of(router);
@@ -569,8 +574,20 @@ final class LandLattice {
       return this.rock.sampleValue(context, columns.blockX(column / columns.sizeZ()), this.minY + layer * this.tall, columns.blockZ(column % columns.sizeZ()));
    }
 
+   /** One cell of the ground a building stands on. Each thread has its own lattice and can reuse the buffer for the next cell. */
+   private DensityBuffer adjustments(Beardifier shape, int x, int y, int z) {
+      DensityVolume cell = new DensityVolume(this.wide, this.tall, this.wide, x, y, z);
+      if (this.adjustments == null) {
+         this.adjustments = DensityBuffer.createUnpooled(cell.size());
+      }
+
+      shape.sampleVolume(SamplerContext.EMPTY_UNCACHED, this.adjustments, cell);
+      return this.adjustments;
+   }
+
    private void build(LandTile tile, LandBlocks blocks, DensityVolume columns, LandLattice.@Nullable Beard beard) {
       int part = this.wide / tile.step;
+      boolean batch = BUILDING_GROUND && tile.isForBuilding && tile.step == 1;
       long all = (1L << this.tall) - 1L;
       float[] rock = new float[8];
 
@@ -599,6 +616,7 @@ final class LandLattice {
                   this.cellLayer = layer;
                   boolean dug = this.noodles != null && layer >= lowest && this.noodles.isIn(this::corners);
                   boolean full = !air && !dug && !beside;
+                  DensityBuffer changes = beside && batch ? this.adjustments(beard.shape, columns.blockX(x), y, columns.blockZ(z)) : null;
 
                   for (int dx = 0; dx < part; dx++) {
                      for (int dz = 0; dz < part; dz++) {
@@ -608,7 +626,14 @@ final class LandLattice {
                            bits = 0L;
 
                            for (int i = 0; i < this.tall; i++) {
-                              float more = beside ? this.ofBuildings(beard, columns.blockX(x) + dx * tile.step, y + i, columns.blockZ(z) + dz * tile.step, tile.step) : 0.0F;
+                              float more = 0.0F;
+                              if (beside) {
+                                 // DensityVolume keeps each column together, with Y first, then Z, then X.
+                                 more = changes != null
+                                    ? changes.get((dx * this.wide + dz) * this.tall + i)
+                                    : this.ofBuildings(beard, columns.blockX(x) + dx * tile.step, y + i, columns.blockZ(z) + dz * tile.step, tile.step);
+                              }
+
                               bits |= this.isMostlySolid(rock, dx * tile.step, dz * tile.step, tile.step, layer, i, dug, beside, more) ? 1L << i : 0L;
                            }
                         }

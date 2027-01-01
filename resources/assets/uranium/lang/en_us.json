@@ -229,6 +229,8 @@
 	"uranium.optimizations.other_mod": "Off because %s already does this.",
 	"uranium.optimizations.overlap": "Off because %s changes the same part of the game.",
 	"uranium.optimizations.failed": "Off because the game could not start with it and your other mods.",
+	"uranium.optimizations.building_ground": "Distant land, ground under buildings",
+	"uranium.optimizations.building_ground.tip": "Works out how buildings raise or lower the ground a few blocks at a time. Needs exact buildings and Ground beside buildings.",
 	"uranium.sound": "Music & Sounds",
 	"uranium.sound.master": "Master Volume",
 	"uranium.sound.music": "Music",
