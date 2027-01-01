@@ -52,7 +52,8 @@ Jars stay out of the repository, and CI rejects them.
 
 | Contributor | Version/Loader | Link |
 | --- | --- | ---|
-| `sheeno123` | 1.20.1 (Fabric/Forge-47), 1.21.1 (Neoforge 21.1, Fabric) | [Repository](https://github.com/sheeno123/Uranium/tree/backports) |
+| `sheeno123` | 1.20.1 (Fabric/Forge-47), 1.21.1 (Neoforge 21.1/Fabric) | [Repository](https://github.com/sheeno123/Uranium/tree/backports) |
+| `Moulak` | 26.4.1 (NeoForge 26.4.1.3-beta or newer) | [Repository](https://github.com/Filpitimoulak/Uranium_Forked_Neoforge) |
 
 *These are unofficial and not made by us, so please report bugs with them in their own repository.*
 
