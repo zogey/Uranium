@@ -499,6 +499,9 @@ public final class Menu implements Host {
             double window = this.frame.width();
             this.dragged = new Menu.Grip(slider, slider.x() / window, slider.width() / window);
             this.slide(x);
+            if (slider.isLocked()) {
+               this.dragged = null; // it has said why once, not again for every step of the mouse
+            }
          } else {
             this.press = new Menu.Press(widget, y, this.scroll);
          }
