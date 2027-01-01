@@ -190,6 +190,14 @@ final class DistantGpuCuller implements AutoCloseable {
       Uranium.LOGGER.info("Vulkan GPU Front-to-Back Banded Anisotropic Hi-Z culling enabled for distant land");
    }
 
+   /**
+    * Radeon RX 400 and 500 with AMD's own driver. An RX 580 on Windows lost its device here, and not without this class.
+    * shortcut: by name, and only the RX 580 was seen, until the cause in the compute work is known. Mesa (RADV) is another driver.
+    */
+   static boolean stopsTheCard(String card) {
+      return card.matches(".*Radeon.* RX [45][5-9]0\\b.*") && !card.contains("RADV");
+   }
+
    static @Nullable DistantGpuCuller tryCreate() {
       if (!VulkanAccess.supportsIndirectCount()) {
          return null;
@@ -197,6 +205,12 @@ final class DistantGpuCuller implements AutoCloseable {
 
       VulkanDevice device = VulkanAccess.device();
       if (device == null) {
+         return null;
+      }
+
+      String card = RenderSystem.getDevice().getDeviceInfo().name();
+      if (stopsTheCard(card) && !"true".equals(System.getProperty("uranium.vulkan.cull"))) {
+         Uranium.LOGGER.info("The processor picks the distant land to draw, because this graphics card stopped when it did that itself: {}", card);
          return null;
       }
 

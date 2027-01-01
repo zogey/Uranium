@@ -1,6 +1,6 @@
 # Uranium: known faults
 
-State: 0.1.2+test17h, 31 December 2026. Uranium is a test version. If a world is important to you, make a copy first, as with every mod.
+State: 0.1.2+test17h.hotfix1, 1 January 2027. Uranium is a test version. If a world is important to you, make a copy first, as with every mod.
 
 **In the picture**
 - After a teleport, in fast flight and in worlds made without Fixed Trees, land shows guessed trees until finer land comes with the real ones. You can see them change.
@@ -33,6 +33,7 @@ State: 0.1.2+test17h, 31 December 2026. Uranium is a test version. If a world is
 - After a teleport or a flight, land can stay rough for longer than in test17e, because finer land only comes together with its real trees. With 4 threads all of it in view was finished after about 84 seconds. Once it is, turning and zooming show finished land.
 - On a processor with 4 threads, single frames while standing and after a flight can be longer than in test17e, about 40 instead of 28 milliseconds.
 - While distant land is still being made, some frames can take up to twice as long. That ends when it is finished.
+- On a Radeon RX 580 with AMD's driver on Windows the game crashed with Distant Land on (`VK_ERROR_DEVICE_LOST`). On the RX 400 and 500 series the processor now picks the distant land to draw, which is a bit slower. The cause isn't found yet. If you see this message on another card, add the Java argument `-Duranium.vulkan.cull=false` and please report it.
 - On AMD cards a view from very high up was a few percent slower than in an older test version, measured on one card and not again since.
 
 **In the game**
