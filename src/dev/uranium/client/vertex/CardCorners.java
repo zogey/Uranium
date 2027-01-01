@@ -667,7 +667,7 @@ public final class CardCorners {
       }
 
       void send(long from, long fromOffset, long to, long toOffset, long readBy, long readAs) {
-         VulkanAccess.submitCompute(this.card.device, cmd -> this.record(cmd, from, fromOffset, to, toOffset, readBy, readAs));
+         VulkanAccess.submitCompute(this.card.device, "Corners of mobs", cmd -> this.record(cmd, from, fromOffset, to, toOffset, readBy, readAs));
          if (this.watched) {
             this.card.watch.sent(this.card.device);
          }
@@ -694,8 +694,8 @@ public final class CardCorners {
                VulkanAccess.barrier(cmd, stack, 2048L, 0L, 4096L, 4096L);
                VkBufferCopy.Buffer shapes = VkBufferCopy.calloc(1, stack).srcOffset(this.newStart).dstOffset(this.tableStart * 4L).size(this.newBytes);
                VK12.vkCmdCopyBuffer(cmd, this.slot.memory.vkBuffer(), this.table.vkBuffer(), shapes);
-               // copy written -> compute reads
-               VulkanAccess.barrier(cmd, stack, 4096L, 4096L, 2048L, 8589934592L);
+               // copy written -> compute reads, and writes beside what was copied
+               VulkanAccess.barrier(cmd, stack, 4096L, 4096L, 2048L, 25769803776L);
             }
 
             ComputePipeline program = this.slot.program;

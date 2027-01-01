@@ -49,7 +49,7 @@ final class Joined {
 	/** @param canBeExact false beside a mod that is in the way of Exact Buildings, or after they failed: then no step looks at them */
 	static Joined quality(boolean canBeExact) {
 		boolean canHaveStairs = canBeExact && Optimizations.isWanted("distant.plants");
-		List<DistantQuality> steps = DistantQuality.steps(canHaveStairs);
+		List<DistantQuality> steps = DistantQuality.steps(canBeExact, canHaveStairs);
 		return new Joined("uranium.quality.level", steps.size(), () -> "", joined -> {
 			List<Presets.Part<?>> parts = new ArrayList<>();
 			parts.add(new Presets.Part<>(Detail::pixels, Detail::choosePixels, steps.stream().map(DistantQuality::pixels).toList()));

@@ -161,6 +161,7 @@ final class SurfaceFile {
             surface.middle = middle(tag.getLongArray("middle").orElse(new long[0]), surface, blocks);
          }
 
+         surface.lookThroughBarriers();
          return surface;
       } else {
          return null;

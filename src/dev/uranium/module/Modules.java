@@ -6,7 +6,10 @@ import java.util.Set;
 
 public final class Modules {
    private static final List<Module> ALL = new ArrayList<>();
-   /** Written, but nobody has measured yet whether they gain anything, or measured and too dear to be on for all (real shapes, the dense list). Off until then, a line in uranium.properties switches them on. */
+   /**
+    * Off until a line in uranium.properties switches them on. Despite the name, several have been measured: they gained too little or cost too much to be on for
+    * all (real shapes, the dense list, threads.linux: +3 % in the slowest 1 % of frames on 30 threads; a player measured +9 % on 12 and +15 % on 8). Others wait for it.
+    */
    private static final Set<String> UNMEASURED = Set.of(
       "distant.boulders", "distant.cliffs",
       "distant.dense_list", "distant.flat_land", "distant.hangings", "entities.kept_light", "entities.kept_states",
@@ -116,6 +119,24 @@ public final class Modules {
          "sodium",
          "nvidium",
          "vulkanmod"
+      );
+      add(
+         "terrain.sign_sides",
+         "Sides of signs",
+         "Leaves out the text of a sign on a side that is empty or faces away from you.",
+         "The graphics card shows none of it anyway. Nearly edge-on it is still asked. If another mod changes how signs are drawn, this does nothing."
+      );
+      add(
+         "terrain.sign_letters",
+         "Letters of signs",
+         "Signs remember where their letters go. The game works out each letter of each sign anew in every frame.",
+         "The same numbers end up in the same places. Another text, color, glow or font counts at once. If another mod changes how signs or letters are drawn, this does nothing."
+      );
+      add(
+         "terrain.campfire_food",
+         "Food on campfires",
+         "Prepares only the food that lies on a campfire. The game prepares four items for each fire in every frame, also for empty places.",
+         "For an empty place nothing was drawn before either. If another mod changes how campfires are drawn, this does nothing."
       );
       add(
          "terrain.next_chunk",
@@ -492,6 +513,13 @@ public final class Modules {
          "Particle light",
          "Looks up the light in each block once per frame instead of once per particle.",
          "Light cannot change in the middle of a frame.",
+         "asyncparticles"
+      );
+      add(
+         "particles.kept_light",
+         "Light of smoke",
+         "Smoke and other particles look up their light once per tick, not in every frame.",
+         "It is looked up again as soon as the particle is in another block or a tick, a packet or a light update may have changed something.",
          "asyncparticles"
       );
       add(

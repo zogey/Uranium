@@ -247,17 +247,84 @@ public final class LandPrograms {
          + outputs(1)
          + tunnels
          + houses()
-         + "float squeeze(float value) {\n\tfloat inside = clamp(value, -1.0, 1.0);\n\treturn inside / 2.0 - inside * inside * inside / 24.0;\n}\n\nvec4 between(sampler2D samples, ivec2 corner, vec2 share, int k) {\n\tivec2 from = ivec2(k + SAMPLES * corner.y, corner.x);\n\tivec2 right = ivec2(SAMPLES, 0);\n\tivec2 down = ivec2(0, 1);\n\treturn mix(mix(texelFetch(samples, from, 0), texelFetch(samples, from + down, 0), share.x), mix(texelFetch(samples, from + right, 0), texelFetch(samples, from + right + down, 0), share.x), share.y);\n}\n\nvoid main() {\n\tivec2 pixel = ivec2(gl_FragCoord.xy);\n\tint rows = ROWS;\n\tivec2 column = ivec2(pixel.y % Wide, pixel.x / rows);\n\tivec2 corner = column / Part;\n\tvec2 share = vec2(column - corner * Part) / float(Part);\n\tpiece = pixel.y / Wide;\n\tcorner.x += piece * Side;\n\tint k = pixel.x % rows * 4 * APART;\nTOP\tvec4 more[8] = vec4[8](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));\n\tbool built = build(vec2(column * (4 / Part)), float(LOWEST + k * TALL), more);\n\tvec4 result = vec4(0.0);\n\tfloat below = between(Density, corner, share, k).x;\n\tfor (int i = 0; i < MOST; i++) {\n\t\tfloat above = between(Density, corner, share, k + i + 1).x;\n\t\tif (below > 0.0 || above > 0.0 || built) {\n"
+         + """
+            float squeeze(float value) {
+            	float inside = clamp(value, -1.0, 1.0);
+            	return inside / 2.0 - inside * inside * inside / 24.0;
+            }
+
+            // The samples around a cell of four blocks to a side.
+            mat4 around(sampler2D samples, ivec2 corner, int k) {
+            	ivec2 from = ivec2(k + SAMPLES * corner.y, corner.x);
+            	ivec2 right = ivec2(SAMPLES, 0);
+            	ivec2 down = ivec2(0, 1);
+            	return mat4(texelFetch(samples, from, 0), texelFetch(samples, from + down, 0), texelFetch(samples, from + right, 0), texelFetch(samples, from + right + down, 0));
+            }
+
+            void main() {
+            	ivec2 pixel = ivec2(gl_FragCoord.xy);
+            	int rows = ROWS;
+            	ivec2 column = ivec2(pixel.y % Wide, pixel.x / rows);
+            	ivec2 corner = column / Part;
+            	// A column is ground where at least half of its blocks are, see LandLattice.isMostlySolid.
+            	int side = 4 / Part;
+            	int needed = max(1, side * side / 2);
+            	vec4 shares[16];
+            	for (int i = 0; i < side * side; i++) {
+            		vec2 share = vec2((column - corner * Part) * side + ivec2(i / side, i % side)) / 4.0;
+            		shares[i] = vec4((1.0 - share.x) * (1.0 - share.y), share.x * (1.0 - share.y), (1.0 - share.x) * share.y, share.x * share.y);
+            	}
+
+            	piece = pixel.y / Wide;
+            	corner.x += piece * Side;
+            	int k = pixel.x % rows * 4 * APART;
+            TOP	vec4 more[8] = vec4[8](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+            	bool built = build(vec2(column * side) + 0.5 * float(side - 1), float(LOWEST + k * TALL), more);
+            	vec4 result = vec4(0.0);
+            	vec4 below = transpose(around(Density, corner, k))[0];
+            	for (int i = 0; i < MOST; i++) {
+            		vec4 above = transpose(around(Density, corner, k + i + 1))[0];
+            		if (any(greaterThan(below, vec4(0.0))) || any(greaterThan(above, vec4(0.0))) || built) {
+            """
          + (
             !hasTunnels
                ? ""
-               : "\t\t\tvec4 noisesBelow = between(Tunnels, corner, share, k + i - i % APART);\n\t\t\tvec4 noisesAbove = between(Tunnels, corner, share, k + i - i % APART + APART);\n"
+               : """
+            			mat4 noisesBelow = around(Tunnels, corner, k + i - i % APART);
+            			mat4 noisesAbove = around(Tunnels, corner, k + i - i % APART + APART);
+            """
          )
-         + "float bits = 0.0;\nfloat bit = i % APART == 0 ? 1.0 : 16.0;\nfor (int y = 0; y < TALL; y++) {\n\tfloat value = mix(below, above, float(y) / float(TALL));\n\tif ((built ? "
-         + (squeezed ? "squeeze(value)" : "value")
-         + " + more[(i * TALL + y) / 4][y % 4] : value) > 0.0"
-         + (!hasTunnels ? "" : " && tunnels(mix(noisesBelow, noisesAbove, float(i % APART * TALL + y) / 8.0)) > 0.0")
-         + ") {\n\t\t\t\t\tbits += bit;\n\t\t\t\t}\n\n\t\t\t\tbit *= 2.0;\n\t\t\t}\n\n\t\t\tresult[i / APART] += bits / 255.0;\n\t\t}\n\n\t\tbelow = above;\n\t}\n\n\tresult0 = result;\n}\n";
+         + """
+            			float bits = 0.0;
+            			float bit = i % APART == 0 ? 1.0 : 16.0;
+            			for (int y = 0; y < TALL; y++) {
+            				vec4 rock = mix(below, above, float(y) / float(TALL));
+            				int missing = needed;
+            				for (int j = 0; j < side * side && missing > 0; j++) {
+            					float value = dot(rock, shares[j]);
+            					if ((built ? VALUE + more[(i * TALL + y) / 4][y % 4] : value) > 0.0SOLID) {
+            						missing--;
+            					}
+            				}
+
+            				if (missing == 0) {
+            					bits += bit;
+            				}
+
+            				bit *= 2.0;
+            			}
+
+            			result[i / APART] += bits / 255.0;
+            		}
+
+            		below = above;
+            	}
+
+            	result0 = result;
+            }
+            """
+            .replace("VALUE", squeezed ? "squeeze(value)" : "value")
+            .replace("SOLID", hasTunnels ? " && tunnels(mix(noisesBelow * shares[j], noisesAbove * shares[j], float(i % APART * TALL + y) / 8.0)) > 0.0" : "");
    }
 
    public static String vertex() {

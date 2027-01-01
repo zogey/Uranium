@@ -172,6 +172,29 @@ public final class LandTile {
       this.trunkEnd[i] = (short)y;
    }
 
+   /** Whether it is darker somewhere below an overhang, because the sky is some blocks away there. Only its blocks know that. */
+   public boolean hasWideRoof() {
+      if (this.hollows == null || this.level > 2) {
+         return false;
+      }
+
+      int far = Math.max(1, 3 >> this.level);
+
+      for (int x = 0; x < 32; x++) {
+         for (int z = 0; z < 32; z++) {
+            if (this.hollows.has(index(x, z)) && this.isBelowRoof(x - far, z) && this.isBelowRoof(x + far, z) && this.isBelowRoof(x, z - far) && this.isBelowRoof(x, z + far)) {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   private boolean isBelowRoof(int x, int z) {
+      return this.hollows.has(index(Math.clamp(x, -1, 32), Math.clamp(z, -1, 32)));
+   }
+
    /** Whether rings of explored crowns have air between them. Only blocks can show that. */
    public boolean hasRings() {
       return this.crownAir != null;
@@ -357,6 +380,8 @@ public final class LandTile {
             }
          }
       }
+
+      known.showAround(this);
    }
 
    /** Whether a player saw bamboo in one of its own columns, so that show has to make it thin. */
@@ -407,7 +432,7 @@ public final class LandTile {
     * only for its shapes, filled from what was seen and nothing else: below a footing nothing is guessed, each column is what the file says. Asks for every
     * column of the piece and its border to be known, see LandWorkers.
     */
-   public void showAlone(@Nullable LandSource source, int minY, int height) {
+   public void showAlone(@Nullable LandSource source, @Nullable KnownLand known, int minY, int height) {
       LandBlocks blocks = source == null ? ALONE.get() : source.blocks();
       if (source == null && (blocks == null || blocks.minY != minY || blocks.height != height)) {
          blocks = new LandBlocks(minY, height);
@@ -425,6 +450,21 @@ public final class LandTile {
                this.know(x, z, i);
             }
          }
+      }
+
+      // Light comes from further away than the border that is known. Left empty, those columns would let the sky in below every roof that goes on there.
+      for (int x = -blocks.margin; x < 32 + blocks.margin; x++) {
+         for (int z = -blocks.margin; z < 32 + blocks.margin; z++) {
+            int nearX = Math.clamp(x, -1, 32);
+            int nearZ = Math.clamp(z, -1, 32);
+            if ((x != nearX || z != nearZ) && this.seen[index(nearX, nearZ)]) {
+               blocks.goOn(blocks.index(nearX, nearZ), blocks.index(x, z));
+            }
+         }
+      }
+
+      if (known != null) {
+         known.showAround(this);
       }
 
       // Nothing grew: all of it is land as it was before plants. Otherwise BlockMesher would close the edge with walls in front of every block beside it.

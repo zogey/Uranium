@@ -4,6 +4,7 @@ import java.util.Arrays;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -151,6 +152,7 @@ final class SurfaceReader {
       // Water or ice may have air below it, like a waterfall or a bridge of ice: where it ends, and the next water or ice below that.
       int end = LandTile.NONE;
       int lower = LandTile.NONE;
+      int lowerEnd = LandTile.NONE;
       BlockState lowerWet = null;
 
       for (int y = highest; y >= bottom; y--) {
@@ -179,25 +181,43 @@ final class SurfaceReader {
                         ? block.getFluidState().createLegacyBlock()
                         : block;
                      end = y;
-                  } else if (lower == LandTile.NONE) {
-                     if (y == end - 1) {
-                        end = y;
-                     } else {
-                        lower = y;
-                        lowerWet = isIce ? block : block.getFluidState().createLegacyBlock();
-                     }
+                  } else if (lower == LandTile.NONE && y == end - 1) {
+                     end = y;
+                  } else if (lower != LandTile.NONE && y == lowerEnd - 1) {
+                     lowerEnd = y;
+                  } else if (lower == LandTile.NONE || isIce(lowerWet) && lowerEnd - y > end - lower) {
+                     // The larger stretch of air is the one that counts, so ice with more air below it than above it belongs to what is on top.
+                     end = lower == LandTile.NONE ? end : lowerEnd;
+                     lower = y;
+                     lowerEnd = y;
+                     lowerWet = isIce ? block : block.getFluidState().createLegacyBlock();
                   }
                } else if (isGround(block)) {
                   out.ground[i] = (short)y;
                   out.top[i] = block;
                   out.deep[i] = this.below(x, y - 5, z, block);
-                  if (end != LandTile.NONE && Math.max(y, lower) < end - 1) {
+                  if (isIce(lowerWet) && lowerEnd - y > end - lower) {
+                     end = lowerEnd;
+                     lower = LandTile.NONE;
+                     lowerWet = null;
+                  }
+
+                  int gap = end == LandTile.NONE ? 0 : end - 1 - Math.max(y, lower);
+                  if (gap > 0 && y > this.sea + 4) {
+                     // A column keeps one stretch of air. Below the ice at the edge of a floating island that is the one under the island, or it would stand on a pillar.
+                     this.hollow(i, x, z);
+                  }
+
+                  if (gap > 0 && (out.hollows == null || !out.hollows.has(i) || out.hollows.roof[i] - 1 - Math.max(out.hollows.surface(i), bottom - 1) <= gap)) {
                      this.bridge(i, end, y, block, lower, lowerWet);
                   } else {
                      this.footing(i, x, y, z, block);
                   }
 
                   break;
+               } else if (isUnseen(block)) {
+                  // The snow lay on the barrier, not on the land below it.
+                  snow = false;
                }
             }
          }
@@ -293,10 +313,15 @@ final class SurfaceReader {
       for (int depth = 1; depth <= column.length; depth++) {
          int y = top - depth;
          BlockState block = this.chunk.getSection(this.chunk.getSectionIndex(y)).getBlockState(x, y & 15, z);
-         column[depth - 1] = block == highest ? null : block;
+         // An older version would show a barrier.
+         column[depth - 1] = block == highest ? null : isUnseen(block) ? Blocks.AIR.defaultBlockState() : block;
       }
 
       this.out.middle().set(i, column);
+   }
+
+   private static boolean isIce(@Nullable BlockState block) {
+      return block != null && (block.is(Blocks.ICE) || block.is(Blocks.FROSTED_ICE));
    }
 
    private void hollow(int i, int x, int z) {
@@ -328,12 +353,24 @@ final class SurfaceReader {
                y &= -16;
                continue;
             }
-         } else if (section.hasOnlyAir()) {
+         } else if (section.hasOnlyAir() && !isIce(wet)) {
             y &= -16;
             continue;
          }
 
          BlockState block = section.getBlockState(x, y & 15, z);
+         if (isIce(wet) && block.isAir()) {
+            // The floor of a cave in a floating island, not the surface of water: the air goes on below it.
+            if (air - water > most) {
+               most = air - water;
+               this.add(i, air + 1, water, wet, -32768, null);
+            }
+
+            air = y;
+            water = -32768;
+            wet = null;
+         }
+
          boolean solid = block == this.rock || isGround(block) && !isPlant(block) && !block.is(Blocks.ICE) && !block.is(Blocks.FROSTED_ICE);
          this.rock = solid ? block : this.rock;
          boolean fluid = !solid && (block.is(Blocks.ICE) || block.is(Blocks.FROSTED_ICE) || !block.getFluidState().isEmpty());
@@ -459,6 +496,11 @@ final class SurfaceReader {
    }
 
    static boolean isGround(BlockState block) {
-      return Types.OCEAN_FLOOR.isOpaque().test(block);
+      return Types.OCEAN_FLOOR.isOpaque().test(block) && !isUnseen(block);
+   }
+
+   /** Barriers, and what mods make like them. Moving pistons and the End portal have no model either, but a picture of their own. */
+   static boolean isUnseen(BlockState block) {
+      return block.getRenderShape() == RenderShape.INVISIBLE && !block.hasBlockEntity();
    }
 }

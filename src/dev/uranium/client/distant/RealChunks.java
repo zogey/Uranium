@@ -36,6 +36,8 @@ final class RealChunks {
    private final int[] start = new int[16384];
    private final short[] lowest = new short[16384];
    private final short[] highest = new short[16384];
+   /** What stamp said when the chunk was measured last. */
+   private final long[] measured = new long[16384];
    /** When the chunk was first there, for Soft Changes. 0 if it isn't. */
    private final long[] since = new long[16384];
    private final IntArrayList changing = new IntArrayList();
@@ -260,14 +262,37 @@ final class RealChunks {
          int z = this.centerZ - this.reach() + this.next / side;
          LevelChunk chunk = chunk(level, x, z);
          if (chunk != null) {
-            this.measure(level, chunk, x, z);
             int index = index(x, z);
+            long stamp = stamp(level, x, z);
+            if (stamp == 0L || stamp != this.measured[index] || this.lowest[index] == -128) {
+               this.measure(level, chunk, x, z);
+               this.measured[index] = stamp;
+            }
+
             this.built[index] = this.isBuilt(area, chunk, x, z) ? -1 : 0;
             if (this.built[index] != 0 && this.since[index] == 0L) {
                this.since[index] = Util.getMillis();
             }
          }
       }
+   }
+
+   /** Another number as soon as measuring could say something else: after a change in this chunk or one of the four beside it. 0 if nobody knows. */
+   private static long stamp(ClientLevel level, int x, int z) {
+      // Also every 16 seconds, in case another mod writes blocks past the game. Not all chunks in the same frame.
+      long all = Util.getMillis() + index(x, z) >> 14;
+
+      for (int i = 0; i < 5; i++) {
+         LevelChunk chunk = chunk(level, x + (i == 1 ? 1 : i == 2 ? -1 : 0), z + (i == 3 ? 1 : i == 4 ? -1 : 0));
+         long one = chunk == null ? -1L : chunk instanceof ChunkStamp stamped ? stamped.uranium$stamp() : 0L;
+         if (one == 0L) {
+            return 0L;
+         }
+
+         all = all * 0x9E3779B97F4A7C15L + one;
+      }
+
+      return all;
    }
 
    private void measure(ClientLevel level, LevelChunk chunk, int x, int z) {
@@ -283,22 +308,28 @@ final class RealChunks {
          highest = Math.max(highest, height);
       }
 
-      LevelChunk west = chunk(level, x - 1, z);
-      LevelChunk east = chunk(level, x + 1, z);
-      LevelChunk north = chunk(level, x, z - 1);
-      LevelChunk south = chunk(level, x, z + 1);
-
-      for (int i = 0; i < 16; i++) {
-         lowest = Math.min(lowest, west == null ? lowest : bed(west, 15, i, west.getHeight(Types.WORLD_SURFACE, 15, i), lowestAir(west, sea)));
-         lowest = Math.min(lowest, east == null ? lowest : bed(east, 0, i, east.getHeight(Types.WORLD_SURFACE, 0, i), lowestAir(east, sea)));
-         lowest = Math.min(lowest, north == null ? lowest : bed(north, i, 15, north.getHeight(Types.WORLD_SURFACE, i, 15), lowestAir(north, sea)));
-         lowest = Math.min(lowest, south == null ? lowest : bed(south, i, 0, south.getHeight(Types.WORLD_SURFACE, i, 0), lowestAir(south, sea)));
-      }
-
+      lowest = Math.min(lowest, edge(chunk(level, x - 1, z), 15, 0, 0, 1, sea));
+      lowest = Math.min(lowest, edge(chunk(level, x + 1, z), 0, 0, 0, 1, sea));
+      lowest = Math.min(lowest, edge(chunk(level, x, z - 1), 0, 15, 1, 0, sea));
+      lowest = Math.min(lowest, edge(chunk(level, x, z + 1), 0, 0, 1, 0, sea));
       int most = chunk.getSectionsCount() - 1;
       int index = index(x, z);
       this.lowest[index] = (short)Math.clamp(SectionPos.blockToSectionCoord(lowest) - this.bottom, 0, most);
       this.highest[index] = (short)Math.clamp(SectionPos.blockToSectionCoord(highest) - this.bottom, this.lowest[index], most);
+   }
+
+   /** The lowest bed of the 16 blocks from x, z in the direction stepX, stepZ. */
+   private static int edge(@Nullable LevelChunk chunk, int x, int z, int stepX, int stepZ, int sea) {
+      int lowest = Integer.MAX_VALUE;
+      if (chunk != null) {
+         int air = lowestAir(chunk, sea);
+
+         for (int i = 0; i < 16; i++, x += stepX, z += stepZ) {
+            lowest = Math.min(lowest, bed(chunk, x, z, chunk.getHeight(Types.WORLD_SURFACE, x, z), air));
+         }
+      }
+
+      return lowest;
    }
 
    // Through water and ice one sees the ground below. The game leaves out sections that are too far below the camera, so the surface alone says nothing

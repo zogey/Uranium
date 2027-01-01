@@ -911,6 +911,34 @@ final class LandBlocks {
       return light;
    }
 
+   /** Says that a column nobody knows, needed only for the light, has the same blocks as this one. */
+   void goOn(int known, int column) {
+      for (long[] bits : new long[][]{this.solid, this.plants, this.water}) {
+         System.arraycopy(bits, known * this.words, bits, column * this.words, this.words);
+      }
+   }
+
+   /** What was seen in a column beyond the border, only what the light needs. */
+   void knowAround(int column, Surface seen, int i) {
+      this.fill(this.solid, column, this.minY, this.minY + this.words * 64 - 1, false);
+      this.fill(this.water, column, this.minY, this.minY + this.words * 64 - 1, false);
+      if (seen.ground[i] != -32768) {
+         this.fill(this.solid, column, this.minY, seen.ground[i], true);
+      }
+
+      if (seen.hollows != null && seen.hollows.has(i)) {
+         int ground = Math.max(this.minY, seen.hollows.ground[i] + 1);
+         this.fill(this.solid, column, ground, seen.hollows.roof[i] - 1, false);
+         if (seen.hollows.isWet(i)) {
+            this.fill(this.water, column, ground, seen.hollows.water[i], true);
+         }
+      }
+
+      if (seen.water[i] > seen.ground[i]) {
+         this.fill(this.water, column, Math.max(this.minY, seen.ground[i] + 1), seen.water[i], true);
+      }
+   }
+
    void know(int column, LandTile tile, int i) {
       this.fill(this.solid, column, this.minY, this.minY + this.words * 64 - 1, false);
       this.fill(this.plants, column, this.minY, this.minY + this.words * 64 - 1, false);

@@ -351,9 +351,11 @@ public final class KnownLand implements AutoCloseable {
                   for (int x = Math.max(fromX, squareX * 32); x < Math.min(fromX + 34, (squareX + 1) * 32); x++) {
                      for (int z = Math.max(fromZ, squareZ * 32); z < Math.min(fromZ + 34, (squareZ + 1) * 32); z++) {
                         int from = square.index(x - squareX * 32, z - squareZ * 32);
-                        if (square.isKnown(from)) {
+                        int to = (x - fromX) * 34 + z - fromZ;
+                        // The land of the seed is better than a red wall. On servers there is none, and the wall is better than a hole.
+                        if (square.isKnown(from) && (!square.isBarrier(from) || tile.ground[to] == LandTile.NONE)) {
                            known++;
-                           square.show(from, tile, (x - fromX) * 34 + z - fromZ, this.chorus);
+                           square.show(from, tile, to, this.chorus);
                         }
                      }
                   }
@@ -373,6 +375,36 @@ public final class KnownLand implements AutoCloseable {
          return known;
       } else {
          return 0;
+      }
+   }
+
+   /** What was seen beyond the border of a piece with blocks, as far as its light comes from. The squares are those that show has just looked at. */
+   synchronized void showAround(LandTile tile) {
+      LandBlocks blocks = tile.blocks;
+      if (this.files == null || blocks == null || tile.isOpen) {
+         return;
+      }
+
+      int margin = blocks.margin;
+      int squareX = tile.x >> tile.level + 5;
+      int squareZ = tile.z >> tile.level + 5;
+
+      for (int sideX = -1; sideX <= 1; sideX++) {
+         for (int sideZ = -1; sideZ <= 1; sideZ++) {
+            Surface square = sideX == 0 && sideZ == 0 ? null : this.square(tile.level, squareX + sideX, squareZ + sideZ, false);
+            if (square == null) {
+               continue;
+            }
+
+            for (int x = Math.max(-margin, sideX * 32); x < Math.min(32 + margin, sideX * 32 + 32); x++) {
+               for (int z = Math.max(-margin, sideZ * 32); z < Math.min(32 + margin, sideZ * 32 + 32); z++) {
+                  int from = square.index(x - sideX * 32, z - sideZ * 32);
+                  if ((x < -1 || x > 32 || z < -1 || z > 32) && square.isKnown(from) && !square.isBarrier(from)) {
+                     blocks.knowAround(blocks.index(x, z), square, from);
+                  }
+               }
+            }
+         }
       }
    }
 

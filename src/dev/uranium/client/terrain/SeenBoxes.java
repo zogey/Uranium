@@ -281,7 +281,12 @@ public final class SeenBoxes {
 
       for (int i = 1; i <= SLOTS; i++) {
          Slot slot = this.slots[(this.frame + i) % SLOTS];
-         if (slot.fence != null && slot.fence.awaitCompletion(0L)) {
+         if (slot.fence != null) {
+            if (!slot.fence.awaitCompletion(0L)) {
+               // The ones behind it were sent off later. Each question costs a call to the driver.
+               break;
+            }
+
             slot.fence.close();
             slot.fence = null;
             long answers = slot.answers.address();

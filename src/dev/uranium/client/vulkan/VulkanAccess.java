@@ -216,18 +216,34 @@ public final class VulkanAccess {
    }
 
    public static void submitCompute(VulkanDevice device, Consumer<VkCommandBuffer> recorder) {
+      submitCompute(device, "Uranium compute", recorder);
+   }
+
+   public static void submitCompute(VulkanDevice device, String name, Consumer<VkCommandBuffer> recorder) {
       if (PassTimers.ON) {
          PassTimers.compute();
       }
 
       VulkanCommandEncoder encoder = device.createCommandEncoder();
       VkCommandBuffer cmd = encoder.allocateAndBeginTransientCommandBuffer();
+      Marks.begin(device, cmd, name);
       recorder.accept(cmd);
+      Marks.end(device, cmd, name);
       check(VK12.vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
       encoder.execute(cmd);
    }
 
+   /** For looking for the fault of the stopped Radeon cards: "full" makes each of our barriers wait for everything and make everything visible. */
+   public static final boolean FULL_BARRIERS = "full".equals(System.getProperty("uranium.vulkan.barriers"));
+   /** For the same: false draws each list of commands with its full room, without a count made by the card. */
+   public static final boolean DRAW_COUNT = !"false".equals(System.getProperty("uranium.vulkan.count"));
+
    public static void barrier(VkCommandBuffer cmd, MemoryStack stack, long srcStage, long srcAccess, long dstStage, long dstAccess) {
+      if (FULL_BARRIERS) {
+         srcStage = dstStage = 0x10000L;
+         srcAccess = dstAccess = 0x18000L;
+      }
+
       Buffer barrier = VkMemoryBarrier2.calloc(1, stack).sType$Default();
       barrier.srcStageMask(srcStage);
       barrier.srcAccessMask(srcAccess);

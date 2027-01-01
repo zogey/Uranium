@@ -1,5 +1,7 @@
 package dev.uranium.client.menu.page.options;
 
+import org.jspecify.annotations.Nullable;
+import dev.uranium.client.javacheck.JavaFacts;
 import dev.uranium.client.distant.Detail;
 import dev.uranium.client.distant.DistantLand;
 import dev.uranium.client.distant.Haze;
@@ -22,7 +24,20 @@ import net.minecraft.network.chat.CommonComponents;
 
 /** The sliders for distant land. Uranium's page and the one in Minecraft's look both use them. */
 final class DistantSettings {
+   /** What Java was started with doesn't change while the game runs. */
+   private static final @Nullable String INSTEAD_OF_ZGC = JavaFacts.ask().insteadOfZgc();
+
    private DistantSettings() {
+   }
+
+   /** What there is to say about distant land as it runs here, beside its description. Empty: nothing. */
+   static String remark() {
+      String byProcessor = DistantLand.madeByProcessor();
+      if (!byProcessor.isEmpty() || INSTEAD_OF_ZGC == null || !DistantLand.isOn()) {
+         return byProcessor;
+      }
+
+      return INSTEAD_OF_ZGC.isEmpty() ? Words.ours("uranium.land.zgc") : Words.ours("uranium.land.zgc_instead", INSTEAD_OF_ZGC);
    }
 
    /** Why the settings of distant land do nothing: the switch as it is in the menu, "Distant Land: OFF". */

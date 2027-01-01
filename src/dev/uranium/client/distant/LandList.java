@@ -312,7 +312,7 @@ final class LandList implements AutoCloseable {
       this.look.resetSlot(slot);
       boolean clear = this.empty;
       this.empty = false;
-      VulkanAccess.submitCompute(this.device, cmd -> {
+      VulkanAccess.submitCompute(this.device, "Distant land: list", cmd -> {
          try (MemoryStack stack = MemoryStack.stackPush()) {
             long set = this.describe(stack, pieces, real, realOffset, realBytes, 0L, 0L);
             // The last frame may still read its list, and its second turn wrote what this one starts from.

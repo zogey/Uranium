@@ -51,6 +51,12 @@ abstract class VulkanRenderPassIndirectMixin implements IndirectCountPass {
          int clampedDrawCount = Math.min(maxDrawCount, self.device.getDeviceInfo().limits().maxDrawIndirectDrawCount());
          if (clampedDrawCount > 0) {
             self.pushDescriptors();
+            if (!VulkanAccess.DRAW_COUNT) {
+               // The distant land's commands were cleared before; the culler of real chunks (off by default) doesn't do that.
+               VK12.vkCmdDrawIndexedIndirect(self.commandBuffer(), commandBuffer, commandOffset, clampedDrawCount, VkDrawIndexedIndirectCommand.SIZEOF);
+               return;
+            }
+
             VK12.vkCmdDrawIndexedIndirectCount(
                self.commandBuffer(), commandBuffer, commandOffset, countBuffer, countOffset, clampedDrawCount, VkDrawIndexedIndirectCommand.SIZEOF
             );

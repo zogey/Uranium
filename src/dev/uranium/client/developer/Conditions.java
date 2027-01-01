@@ -118,7 +118,7 @@ public final class Conditions {
    public static List<Setting> land() {
       return List.of(
          new Setting("Distant Range", Range.blocks() + " blocks", Range.USUAL + " blocks"),
-         new Setting("Distant Detail", fine(Detail.step(), Detail.pixels()), fine(FINE.length - 1, Detail.USUAL)),
+         new Setting("Distant Detail", fine(Detail.step(), Detail.pixels()), fine(Detail.step(Detail.USUAL), Detail.USUAL)),
          new Setting("Distant CPU Use", Workload.percent() + "%", Workload.USUAL + "%"),
          new Setting("Distant Haze", HAZE[Haze.step()], HAZE[Haze.USUAL]),
          part("Exact Buildings", LandBuildings.NAME),

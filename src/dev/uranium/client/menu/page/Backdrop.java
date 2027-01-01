@@ -158,6 +158,9 @@ public final class Backdrop {
       return Math.clamp(scaled, 500000000L, 5000000000L);
    }
 
+   /** What the last frame was told. Asking hidesWorld() again would change its clocks. */
+   public static boolean worldHidden;
+
    public static boolean hidesWorld() {
       if (!finished) {
          checkingWorld = false;

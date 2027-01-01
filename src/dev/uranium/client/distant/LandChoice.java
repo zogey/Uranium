@@ -304,7 +304,12 @@ final class LandChoice implements LandView.Visitor {
          } else {
             piece.used = this.turn;
             if (!this.view.isCloseEnough(this, key)) {
-               this.old.add(key);
+               if (this.cutsCrowns(piece)) {
+                  // It is made with the lists of the picture, and then it shows these crowns as well.
+                  this.outOfStep.add(key);
+               } else {
+                  this.old.add(key);
+               }
             }
          }
 
@@ -565,7 +570,26 @@ final class LandChoice implements LandView.Visitor {
          return true;
       }
 
-      return (piece == null || this.lacksTrees(piece) && this.hasSeenTrees(key)) && this.arePartsThere(key);
+      return (piece == null || this.lacksTrees(piece) && this.hasSeenTrees(key) || this.cutsCrowns(piece)) && this.arePartsThere(key);
+   }
+
+   /**
+    * Whether finer land in its place shows crowns that this one would show, too, if it were made with the lists of the picture. SeenTrees doesn't count a place that only shows crowns reaching into it
+    * from the next one, or guessed trees would come there, but those crowns are cut off as well if a piece without any tree takes over.
+    */
+   private boolean cutsCrowns(LandPiece piece) {
+      return piece.isBareOfTrees() && this.lists != null && LandPlants.hasExact(LandView.level(piece.key)) && this.maskNow(piece.key) != 0 && this.showsCrowns(piece.key);
+   }
+
+   private boolean showsCrowns(long key) {
+      for (int i = 0; i < 4 && LandView.level(key) > 0; i++) {
+         long part = part(key, i);
+         if (this.isDrawn(part) ? ((LandPiece)this.pieces.get(part)).exactMask != 0 : this.showsCrowns(part)) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**

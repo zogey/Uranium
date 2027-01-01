@@ -653,7 +653,13 @@ public final class LandPlants {
    /** The real height of the land around the piece. All pieces must see the same tree stand below the same crown. */
    private static void coverAround(PlantWorld world, LandTile tile, Groves.Grove[] lists, int listsWide) {
       int size = world.size();
+      int level = tile.level;
       int wide = tile.step * 32;
+      // Coarse columns from one before the edge to one after it, those between blocks at the edge.
+      int cellsAround = (AROUND >> level) + 1;
+      int cells = 32 + 2 * cellsAround;
+      short[] heights = new short[cells * cells];
+      Arrays.fill(heights, Short.MAX_VALUE);
 
       for (int x = 0; x < size; x++) {
          int blockX = x - AROUND;
@@ -665,45 +671,106 @@ public final class LandPlants {
             }
 
             int blockZ = z - AROUND;
-            Groves.Grove grove = lists[(Math.floorDiv(blockX, LIST) + 1) * listsWide + Math.floorDiv(blockZ, LIST) + 1];
-            int to = x * size + z;
-            int i = LandTile.index(blockX & LIST - 1, blockZ & LIST - 1);
-            // Without a list there no tree stands there either, so nobody asks for its ground.
-            int ground = grove == null ? -32768 : grove.ground()[i];
-            int water = grove == null || grove.water() == null ? -32768 : grove.water()[i];
-            LandBlocks blocks = tile.blocks;
-            int columnX = blockX >> tile.level;
-            int columnZ = blockZ >> tile.level;
-            if (blocks != null && columnX >= -blocks.margin && columnZ >= -blocks.margin && columnX + 1 < 32 + blocks.margin && columnZ + 1 < 32 + blocks.margin) {
-               ground = height(blocks, tile.level, blockX, blockZ);
-               water = blocks.top(blocks.water, blocks.index(columnX, columnZ));
+            int columnX = blockX >> level;
+            int columnZ = blockZ >> level;
+            int own = (columnX + cellsAround) * cells + columnZ + cellsAround;
+            int ground = height(heights, own, tile, lists, listsWide, columnX, columnZ);
+            if (level > 0) {
+               int firstX = before(blockX, level);
+               int firstZ = before(blockZ, level);
+               int first = (firstX + cellsAround) * cells + firstZ + cellsAround;
+               ground = between(
+                  ground,
+                  height(heights, first, tile, lists, listsWide, firstX, firstZ),
+                  height(heights, first + cells, tile, lists, listsWide, firstX + 1, firstZ),
+                  height(heights, first + 1, tile, lists, listsWide, firstX, firstZ + 1),
+                  height(heights, first + cells + 1, tile, lists, listsWide, firstX + 1, firstZ + 1),
+                  level,
+                  past(blockX, level),
+                  past(blockZ, level)
+               );
             }
 
+            LandBlocks blocks = tile.blocks;
+            int water;
+            if (isKnown(blocks, columnX, columnZ)) {
+               water = blocks.top(blocks.water, blocks.index(columnX, columnZ));
+            } else {
+               Groves.Grove grove = list(lists, listsWide, blockX, blockZ);
+               water = grove == null || grove.water() == null ? -32768 : grove.water()[LandTile.index(blockX & LIST - 1, blockZ & LIST - 1)];
+            }
+
+            int to = x * size + z;
             world.ground[to] = (short)ground;
             world.surface[to] = (short)Math.max(ground, water);
          }
       }
    }
 
-   private static int height(LandBlocks blocks, int level, int x, int z) {
-      int i = blocks.index(x >> level, z >> level);
-      int ground = blocks.top(blocks.solid, i);
-      boolean isBetween = (x & (1 << level) - 1 | z & (1 << level) - 1) != 0;
-      return isBetween
-         ? between(ground, blocks.top(blocks.solid, i + blocks.wide), blocks.top(blocks.solid, i + 1), blocks.top(blocks.solid, i + blocks.wide + 1), level, x, z)
-         : ground;
+   private static boolean isKnown(@Nullable LandBlocks blocks, int x, int z) {
+      return blocks != null && Math.min(x, z) >= -blocks.margin && Math.max(x, z) < 32 + blocks.margin;
    }
 
-   private static int between(int ground, int nextX, int nextZ, int both, int level, int x, int z) {
-      if (ground == -32768 || nextX == -32768 || nextZ == -32768 || both == -32768) {
-         return ground;
+   private static Groves.@Nullable Grove list(Groves.Grove[] lists, int listsWide, int x, int z) {
+      return lists[(Math.floorDiv(x, LIST) + 1) * listsWide + Math.floorDiv(z, LIST) + 1];
+   }
+
+   /**
+    * The height of one coarse column. Beyond the blocks of this piece it comes from the ground of a list, by the same rule as in LandLattice.isMostlySolid, so that
+    * the piece over there, which has the blocks, finds the same one. Without a list no tree stands there either, so nobody asks.
+    */
+   private static int height(short[] heights, int at, LandTile tile, Groves.Grove[] lists, int listsWide, int x, int z) {
+      int known = heights[at];
+      if (known != Short.MAX_VALUE) {
+         return known;
       }
 
-      int step = 1 << level;
-      int partX = x & step - 1;
-      int partZ = z & step - 1;
-      int sum = (ground * (step - partX) + nextX * partX) * (step - partZ) + (nextZ * (step - partX) + both * partX) * partZ;
-      return Math.floorDiv(sum + step * step / 2, step * step);
+      LandBlocks blocks = tile.blocks;
+      int height = -32768;
+      if (isKnown(blocks, x, z)) {
+         height = blocks.top(blocks.solid, blocks.index(x, z));
+      } else {
+         int step = tile.step;
+         Groves.Grove grove = list(lists, listsWide, x * step, z * step);
+         if (grove != null) {
+            short[] all = new short[step * step];
+
+            for (int i = 0; i < all.length; i++) {
+               all[i] = grove.ground()[LandTile.index((x * step & LIST - 1) + i / step, (z * step & LIST - 1) + i % step)];
+            }
+
+            Arrays.sort(all);
+            height = all[all.length - Math.max(1, all.length / 2)];
+         }
+      }
+
+      heights[at] = (short)height;
+      return height;
+   }
+
+   /** The last column whose middle isn't after this block. */
+   private static int before(int block, int level) {
+      return 2 * block + 1 - (1 << level) >> level + 1;
+   }
+
+   /** How far behind that middle the block is, in halves of a block. */
+   private static int past(int block, int level) {
+      return 2 * block + 1 - (1 << level) & (2 << level) - 1;
+   }
+
+   /** The ground of a block between coarse columns. Each has the height of the middle of its blocks, so that is where it counts in full. */
+   private static int between(int own, int first, int nextX, int nextZ, int both, int level, int pastX, int pastZ) {
+      if (first == nextX && first == nextZ && first == both) {
+         return first;
+      }
+
+      if (own == -32768 || first == -32768 || nextX == -32768 || nextZ == -32768 || both == -32768) {
+         return own;
+      }
+
+      int apart = 2 << level;
+      int sum = (first * (apart - pastX) + nextX * pastX) * (apart - pastZ) + (nextZ * (apart - pastX) + both * pastX) * pastZ;
+      return Math.floorDiv(sum + apart * apart / 2, apart * apart);
    }
 
    public String report() {
@@ -823,31 +890,22 @@ public final class LandPlants {
          BlockState[] tops = land.top();
          int[] belows = land.below();
          Holder<Biome>[] biomes = land.biome();
-         int stepMask = step - 1;
-         int stepSq = step * step;
-         int halfSq = stepSq >> 1;
          BlockState stone = Blocks.STONE.defaultBlockState();
 
          for (int x = 0; x < wide; x++) {
             int columnX = x >> level;
-            int partX = x & stepMask;
-            int invX = step - partX;
+            int partX = x & step - 1;
+            int beforeX = before(x, level);
+            int pastX = past(x, level);
             int rowBase = (own + x) * size + own;
 
             for (int z = 0; z < wide; z++) {
                int columnZ = z >> level;
-               int partZ = z & stepMask;
                int i = LandTile.index(columnX, columnZ);
                int ground = heights[i];
-               if ((partX | partZ) != 0 && ground != -32768) {
-                  int hX = heights[i + 34];
-                  int hZ = heights[i + 1];
-                  int hXZ = heights[i + 34 + 1];
-                  if (hX != -32768 && hZ != -32768 && hXZ != -32768 && (hX != ground || hZ != ground || hXZ != ground)) {
-                     int invZ = step - partZ;
-                     int sum = (ground * invX + hX * partX) * invZ + (hZ * invX + hXZ * partX) * partZ;
-                     ground = Math.floorDiv(sum + halfSq, stepSq);
-                  }
+               if (level > 0) {
+                  int first = LandTile.index(beforeX, before(z, level));
+                  ground = between(ground, heights[first], heights[first + 34], heights[first + 1], heights[first + 35], level, pastX, past(z, level));
                }
 
                int to = rowBase + z;
@@ -909,24 +967,18 @@ public final class LandPlants {
                }
 
                int columnX = landX >> level;
-               int partX = landX & step - 1;
                int columnZ = landZ >> level;
-               int partZ = landZ & step - 1;
                int i = LandTile.index(columnX, columnZ);
                int to = x * size + z;
                short[] heights = land.ground();
                int ground = heights[i];
-               if ((partX | partZ) != 0 && columnX < 32 && columnZ < 32 && ground != -32768) {
-                  int nextX = LandTile.index(columnX + 1, columnZ);
-                  int nextZ = LandTile.index(columnX, columnZ + 1);
-                  int both = LandTile.index(columnX + 1, columnZ + 1);
-                  int hX = heights[nextX];
-                  int hZ = heights[nextZ];
-                  int hXZ = heights[both];
-                  if (hX != -32768 && hZ != -32768 && hXZ != -32768 && (hX != ground || hZ != ground || hXZ != ground)) {
-                     int sum = (ground * (step - partX) + hX * partX) * (step - partZ) + (hZ * (step - partX) + hXZ * partX) * partZ;
-                     ground = Math.floorDiv(sum + step * step / 2, step * step);
-                  }
+               int beforeX = before(landX, level);
+               int beforeZ = before(landZ, level);
+               if (level > 0 && Math.min(beforeX, beforeZ) >= -1 && Math.max(beforeX, beforeZ) < 32) {
+                  int first = LandTile.index(beforeX, beforeZ);
+                  ground = between(
+                     ground, heights[first], heights[first + 34], heights[first + 1], heights[first + 35], level, past(landX, level), past(landZ, level)
+                  );
                }
 
                world.ground[to] = (short)ground;
@@ -987,6 +1039,7 @@ public final class LandPlants {
          FeaturePlacer placer = new FeaturePlacer(world, this.generator);
          BlockPos origin = new BlockPos(world.minX() + chunkX, this.level.getMinY(), world.minZ() + chunkZ);
          long seed = random.setDecorationSeed(this.level.getSeed(), origin.getX(), origin.getZ());
+         world.startRandom(origin.getX(), origin.getZ());
 
          for (int i = here.nextSetBit(0); i >= 0; i = here.nextSetBit(i + 1)) {
             LandPlants.Plant plant = kinds[i];

@@ -145,7 +145,7 @@ final class LandLattice {
 
       this.lookAbove(context, columns, beard);
       // Samples that far apart belong to floating islands. Without a look below their edges would reach down to the bottom of the world.
-      this.lookBelow(context, columns, beard, tile.level == 2 && this.wide == 4 ? 0 : BELOW / this.tall);
+      this.lookBelow(context, columns, beard, BELOW / this.tall);
       this.sharpen(context, columns);
       this.build(tile, blocks, columns, beard);
    }
@@ -211,7 +211,9 @@ final class LandLattice {
       int wide = blocks.wide;
       // The world may end inside of the highest one.
       int tall = Math.min(SLAB, this.height - slab * SLAB);
-      DensityVolume volume = new DensityVolume(wide, tall, wide, x, this.minY + slab * SLAB, z, tile.step, 1, tile.step);
+      // All blocks of a wide column would take up to 16 times as long here. The one in its middle is the closest to what isMostlySolid finds.
+      int middle = tile.step / 2;
+      DensityVolume volume = new DensityVolume(wide, tall, wide, x + middle, this.minY + slab * SLAB, z + middle, tile.step, 1, tile.step);
       boolean some = false;
 
       try (ScopedDensityBuffer buffer = context.acquireBuffer(volume)) {
@@ -548,24 +550,11 @@ final class LandLattice {
                         int column = (x * part + dx) * blocks.wide + z * part + dz;
                         long bits = all;
                         if (!full) {
-                           float alongX = dx * tile.step / (float)this.wide;
-                           float alongZ = dz * tile.step / (float)this.wide;
                            bits = 0L;
-                           float below = between(rock, 0, alongX, alongZ);
-                           float above = between(rock, 4, alongX, alongZ);
 
                            for (int i = 0; i < this.tall; i++) {
-                              float up = i / (float)this.tall;
-                              float value = below + (above - below) * up;
-                              if (beside) {
-                                 value = (this.ground.squeezed ? squeeze(value) : value)
-                                    + beard.shape
-                                       .sampleValue(
-                                          SamplerContext.EMPTY_UNCACHED, columns.blockX(x) + dx * tile.step, y + i, columns.blockZ(z) + dz * tile.step
-                                       );
-                              }
-
-                              bits |= !(value > 0.0F) || dug && !this.noodles.isSolid(alongX, this.noodleUp(layer, i), alongZ) ? 0L : 1L << i;
+                              float more = beside ? this.ofBuildings(beard, columns.blockX(x) + dx * tile.step, y + i, columns.blockZ(z) + dz * tile.step, tile.step) : 0.0F;
+                              bits |= this.isMostlySolid(rock, dx * tile.step, dz * tile.step, tile.step, layer, i, dug, beside, more) ? 1L << i : 0L;
                            }
                         }
 
@@ -576,6 +565,39 @@ final class LandLattice {
             }
          }
       }
+   }
+
+   /** What buildings add in the middle of a cell, which lies between two blocks if it is more than one wide. In its corner the ground beside houses came out a block too low. */
+   private float ofBuildings(LandLattice.Beard beard, int x, int y, int z, int side) {
+      int low = (side - 1) / 2;
+      float value = beard.shape.sampleValue(SamplerContext.EMPTY_UNCACHED, x + low, y, z + low);
+      return side == 1 ? value : (value + beard.shape.sampleValue(SamplerContext.EMPTY_UNCACHED, x + side / 2, y, z + side / 2)) / 2.0F;
+   }
+
+   /**
+    * Whether at least half of the blocks of a cell are ground, side x side of them beside each other. One block alone would miss thin rock, and make other rock too
+    * thick. LandPrograms.blocks does the same. more: what buildings add, for all of the cell.
+    */
+   private boolean isMostlySolid(float[] rock, int fromX, int fromZ, int side, int layer, int block, boolean dug, boolean beside, float more) {
+      int all = side * side;
+      int missing = Math.max(1, all / 2);
+      float up = block / (float)this.tall;
+
+      for (int i = 0; i < all && all - i >= missing; i++) {
+         float alongX = (fromX + i / side) / (float)this.wide;
+         float alongZ = (fromZ + i % side) / (float)this.wide;
+         float below = between(rock, 0, alongX, alongZ);
+         float value = below + (between(rock, 4, alongX, alongZ) - below) * up;
+         if (beside) {
+            value = (this.ground.squeezed ? squeeze(value) : value) + more;
+         }
+
+         if (value > 0.0F && (!dug || this.noodles.isSolid(alongX, this.noodleUp(layer, block), alongZ)) && --missing == 0) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    static float between(float[] corners, int from, float alongX, float alongZ) {

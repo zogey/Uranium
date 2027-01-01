@@ -1125,10 +1125,10 @@ final class LandWorkers {
       // Shapes of explored land without the seed: servers and flat worlds, and pieces seen whole that grow nothing from the seed. Only what the shapes need.
       boolean alone = this.height > 0
          && known == 1156
-         && (tile.hasVisitedShapes() || tile.hasRings())
+         && (tile.hasVisitedShapes() || tile.hasRings() || tile.hasWideRoof())
          && (this.source == null || this.plants == null || !planted && !hung && !hasCanes && !this.source.hasBuildings(tile));
       if (alone) {
-         tile.showAlone(this.source, this.minY, this.height);
+         tile.showAlone(this.source, this.known, this.minY, this.height);
          this.finish(key, tile, version, false, colors);
       } else if (this.source != null && this.plants != null && (known != 1156 || planted || hung || hasCanes || tile.needsBlocks() || this.source.hasBuildings(tile))) {
          LandCard card = this.card;

@@ -303,7 +303,7 @@ public final class TerrainGpuCuller implements AutoCloseable {
             long cntBuf = this.countsBuffer.vkBuffer();
             long prevView = prevHiZ.fullView();
             int finalGroupCount = groupCount;
-            VulkanAccess.submitCompute(this.device, cmd -> {
+            VulkanAccess.submitCompute(this.device, "Terrain: what is in view", cmd -> {
                prevHiZ.ensureLayout(cmd);
                MemoryStack stack = MemoryStack.stackPush();
 

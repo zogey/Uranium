@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /** What Java was started with. limit and computer in bytes, 0 if this Java doesn't say. */
 public record JavaFacts(long limit, long computer, JavaCheck.Collector collector, List<String> arguments) {
@@ -62,6 +63,11 @@ public record JavaFacts(long limit, long computer, JavaCheck.Collector collector
 
    public List<JavaCheck.Problem> problems() {
       return JavaCheck.problems(this.limit, this.computer, this.collector, this.arguments);
+   }
+
+   /** See JavaCheck.insteadOfZgc. */
+   public @Nullable String insteadOfZgc() {
+      return JavaCheck.insteadOfZgc(this.limit, this.collector, this.arguments);
    }
 
    /** The arguments that are on the list, in their order. */

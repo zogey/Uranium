@@ -95,7 +95,7 @@ import org.jspecify.annotations.Nullable;
 
 public final class DistantLand {
    private static final int THREADS = Integer.getInteger("uranium.distant.threads", Math.max(1, Runtime.getRuntime().availableProcessors() - 1));
-   private static final int FIRST_THREADS = Math.min(Integer.getInteger("uranium.distant.first", Math.max(3, THREADS - 2)), THREADS);
+   private static final int FIRST_THREADS = Math.min(Integer.getInteger("uranium.distant.first", firstThreads(Runtime.getRuntime().availableProcessors())), THREADS);
    private static final int CALM_THREADS = Math.min(Integer.getInteger("uranium.distant.calm", THREADS), THREADS);
    private static final int EARLY_THREADS = Math.min(Integer.getInteger("uranium.distant.early", Math.max(1, THREADS / 2)), THREADS);
    private static final int MILLIS_BETWEEN_CHUNKS = 500;
@@ -749,6 +749,11 @@ public final class DistantLand {
          );
          this.workers.allow(LandWorkers.heapThreadCap(GivingWay.threads(rule, wanted, givesWay, Runtime.getRuntime().availableProcessors()), usedHeap, maxHeap));
       }
+   }
+
+   /** While chunks still come in. More of them make land sooner but take the processor from the chunks and the pictures, measured with 4 to 30 threads. */
+   static int firstThreads(int processors) {
+      return Math.max(1, processors / 2 - 2);
    }
 
    /** Only for the game's own server: chunks of another one aren't made on this processor. */

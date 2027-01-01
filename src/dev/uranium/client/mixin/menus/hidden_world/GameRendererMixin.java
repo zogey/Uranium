@@ -11,6 +11,6 @@ import org.spongepowered.asm.mixin.Mixin;
 abstract class GameRendererMixin {
 	@ModifyVariable(method = "extract", at = @At("HEAD"), argsOnly = true)
 	private boolean uranium$onlyDrawWhatCanBeSeen(boolean withWorld) {
-		return withWorld && !Backdrop.hidesWorld();
+		return withWorld && !(Backdrop.worldHidden = Backdrop.hidesWorld());
 	}
 }

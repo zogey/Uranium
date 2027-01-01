@@ -478,7 +478,8 @@ final class LandCard implements AutoCloseable {
          Builder description = RenderPassDescriptor.builder(() -> "Ground of distant land", LandCard.this.pipelines.layout(step));
 
          for (LandCard.Target target : LandCard.this.targets[step.ordinal()]) {
-            description.withAttachmentDontLoad(target.view);
+            // Not loading would change the layout, and nothing orders that behind the batch before.
+            description.withAttachment(target.view);
          }
 
          GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);

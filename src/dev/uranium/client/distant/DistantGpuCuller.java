@@ -11,6 +11,7 @@ import dev.uranium.client.vulkan.ComputePipeline;
 import dev.uranium.client.vulkan.ComputeTimer;
 import dev.uranium.client.vulkan.HiZPyramid;
 import dev.uranium.client.vulkan.IndirectCountPass;
+import dev.uranium.client.vulkan.Marks;
 import dev.uranium.client.vulkan.StorageBuffer;
 import dev.uranium.client.vulkan.VulkanAccess;
 import java.nio.ByteBuffer;
@@ -105,7 +106,9 @@ final class DistantGpuCuller implements AutoCloseable {
    private Vec3 prevCamPos = Vec3.ZERO;
    private boolean hasPrevFrame;
    private boolean phase1UsedPrev;
-   private boolean hizActive = true;
+   /** For looking for the fault of the stopped Radeon cards: false leaves out the depth pyramid and the second look, the rest of the card's choice stays. */
+   private static final boolean PYRAMID = !"false".equals(System.getProperty("uranium.vulkan.pyramid"));
+   private boolean hizActive = PYRAMID;
    private int probeFrames = 5;
    private int probeCooldown;
    private Vec3 lastProbePos = Vec3.ZERO;
@@ -187,11 +190,13 @@ final class DistantGpuCuller implements AutoCloseable {
          stack.close();
       }
 
-      Uranium.LOGGER.info("Vulkan GPU Front-to-Back Banded Anisotropic Hi-Z culling enabled for distant land");
+      Uranium.LOGGER.info("Vulkan GPU Front-to-Back Banded Anisotropic Hi-Z culling enabled for distant land (pyramid {}, count {}, {} barriers)",
+         PYRAMID, VulkanAccess.DRAW_COUNT, VulkanAccess.FULL_BARRIERS ? "full" : "usual");
+      Marks.keep("The card picks the distant land: pyramid " + PYRAMID + ", count " + VulkanAccess.DRAW_COUNT + ", full barriers " + VulkanAccess.FULL_BARRIERS);
    }
 
    /**
-    * Radeon RX 400 and 500 with AMD's own driver. An RX 580 on Windows lost its device here, and not without this class.
+    * Radeon RX 400 and 500 with AMD's own driver. An RX 580 on Windows loses its device here and doesn't without this class.
     * shortcut: by name, and only the RX 580 was seen, until the cause in the compute work is known. Mesa (RADV) is another driver.
     */
    static boolean stopsTheCard(String card) {
@@ -264,7 +269,7 @@ final class DistantGpuCuller implements AutoCloseable {
                      this.invalidateHistory();
                   }
                }
-            } else if (--this.probeCooldown <= 0 || camera.pos.distanceToSqr(this.lastProbePos) > 576.0) {
+            } else if (PYRAMID && (--this.probeCooldown <= 0 || camera.pos.distanceToSqr(this.lastProbePos) > 576.0)) {
                this.hizActive = true;
                this.probeFrames = 5;
                this.lastProbePos = camera.pos;
@@ -372,12 +377,20 @@ final class DistantGpuCuller implements AutoCloseable {
          long set1 = this.phase1Sets[slot * 2 + (this.aIsPrev ? 1 : 0)];
          long prepSet = this.prepDescriptorSet;
          boolean copyStats = !this.hizActive && Overlay.showsLand();
-         VulkanAccess.submitCompute(this.device, cmd -> {
+         VulkanAccess.submitCompute(this.device, "Distant land: what is in view", cmd -> {
             prevHiZ.ensureLayout(cmd);
             MemoryStack stack = MemoryStack.stackPush();
 
             try {
+               if (VulkanAccess.FULL_BARRIERS) {
+                  VulkanAccess.barrier(cmd, stack, 0L, 0L, 0L, 0L);
+               }
+
                VK12.vkCmdFillBuffer(cmd, cntBuf, 0L, 112L, 0);
+               if (!VulkanAccess.DRAW_COUNT) {
+                  VK12.vkCmdFillBuffer(cmd, this.commandsBuffer.vkBuffer(), 0L, VK12.VK_WHOLE_SIZE, 0);
+               }
+
                VulkanAccess.barrier(cmd, stack, EARLIER, 40112L, 2048L, 25769803776L);
                this.timer.begin(cmd, 0);
                this.phase1Pipeline.bind(cmd, stack, set1);
@@ -399,7 +412,8 @@ final class DistantGpuCuller implements AutoCloseable {
                   VK12.vkCmdCopyBuffer(cmd, cntBuf, this.statsBuffer.vkBuffer(), copy);
                }
 
-               VulkanAccess.barrier(cmd, stack, 2048L, 17179869184L, 2050L, 8589934593L);
+               // The second look writes the same buffers again.
+               VulkanAccess.barrier(cmd, stack, 2048L, 17179869184L, 2050L, 25769803777L);
             } catch (Throwable t$) {
                if (stack != null) {
                   try {
@@ -437,12 +451,16 @@ final class DistantGpuCuller implements AutoCloseable {
          }
       }
 
-      VulkanAccess.submitCompute(this.device, cmd -> {
+      VulkanAccess.submitCompute(this.device, "Distant land: list cleared", cmd -> {
          // Only for the way without a list, if it is too short.
          unused.ensureLayout(cmd);
          try (MemoryStack stack = MemoryStack.stackPush()) {
             VulkanAccess.barrier(cmd, stack, EARLIER, 40112L, 4096L, 4096L);
             VK12.vkCmdFillBuffer(cmd, this.countsBuffer.vkBuffer(), 0L, 112L, 0);
+            if (!VulkanAccess.DRAW_COUNT) {
+               VK12.vkCmdFillBuffer(cmd, this.commandsBuffer.vkBuffer(), 0L, VK12.VK_WHOLE_SIZE, 0);
+            }
+
             VulkanAccess.barrier(cmd, stack, 4096L, 4096L, 2050L, 25769803777L);
          }
       });
@@ -490,6 +508,7 @@ final class DistantGpuCuller implements AutoCloseable {
       boolean fits = this.list.fits(width, height);
       vkPass.uranium$suspendForCompute(cmd -> {
          try (MemoryStack stack = MemoryStack.stackPush()) {
+            Marks.begin(this.device, cmd, "Distant land: list, second look");
             if (fits) {
                this.list.again(
                   cmd, this.pieceBuffers[slot], this.realBuffer, slot * 65536L, 65536L, VulkanAccess.vkImageView(depthView), this.hizPipelines.sampler()
@@ -504,6 +523,7 @@ final class DistantGpuCuller implements AutoCloseable {
                ComputePipeline.dispatch1D(cmd, this.pieceCount, 64);
             }
 
+            Marks.end(this.device, cmd, "Distant land: list, second look");
             this.list.copyStats(cmd, stack);
             VulkanAccess.barrier(cmd, stack, 6144L, 17179873280L, 2L, 1L);
          }
@@ -753,12 +773,16 @@ final class DistantGpuCuller implements AutoCloseable {
 
                   try {
                      this.timer.begin(cmd, 1);
+                     Marks.begin(this.device, cmd, "Distant land: depth pyramid");
                      currHiZ.build(cmd, this.hizPipelines, depthImageView, depthW, depthH);
+                     Marks.end(this.device, cmd, "Distant land: depth pyramid");
                      this.timer.end(cmd, 1);
                      if (usePrev) {
                         this.timer.begin(cmd, 2);
                         this.phase2Pipeline.bind(cmd, stack, set2);
+                        Marks.begin(this.device, cmd, "Distant land: second look");
                         VK12.vkCmdDispatchIndirect(cmd, cntBuf, 68L);
+                        Marks.end(this.device, cmd, "Distant land: second look");
                         this.timer.end(cmd, 2);
                      }
 

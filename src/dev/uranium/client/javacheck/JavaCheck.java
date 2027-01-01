@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What is really wrong with the settings Java was started with. Only decides, from what it is given: nothing here asks the computer, so that every case can
@@ -62,7 +63,7 @@ public final class JavaCheck {
 
    /**
     * sizes, in bytes: TWICE the different limits in the order of the arguments, the last one counts; TOO_MUCH the limit, the computer's memory and the most
-    * that is advised; TOO_LITTLE the limit. flag: the argument that chose the slow collector, empty if Java chose it by itself.
+    * that is advised; TOO_LITTLE and SLOW_COLLECTOR the limit. flag: the argument that chose the slow collector, empty if Java chose it by itself.
     */
    public record Problem(Kind kind, List<Long> sizes, Collector collector, String flag) {
    }
@@ -88,10 +89,27 @@ public final class JavaCheck {
 
       if (collector == Collector.SERIAL || collector == Collector.PARALLEL) {
          String flag = collector == Collector.SERIAL ? "-XX:+UseSerialGC" : "-XX:+UseParallelGC";
-         found.add(new Problem(Kind.SLOW_COLLECTOR, List.of(), collector, arguments.contains(flag) ? flag : ""));
+         found.add(new Problem(Kind.SLOW_COLLECTOR, List.of(limit), collector, arguments.contains(flag) ? flag : ""));
       }
 
       return found;
+   }
+
+   /** The argument for the collector that suits this much memory. ZGC needs some to spare, measured against G1 with 2 and 4 GB. */
+   static String better(long limit) {
+      return limit < ENOUGH ? "-XX:+UseG1GC" : "-XX:+UseZGC";
+   }
+
+   /**
+    * Whether ZGC would make flight over distant land smoother: measured against G1 with 2 and 4 GB, and with 2 GB it isn't worth it. Null if there is nothing to
+    * say, empty if the argument is only missing, otherwise the argument it has to replace: Java doesn't start with two collectors.
+    */
+   static @Nullable String insteadOfZgc(long limit, Collector collector, List<String> arguments) {
+      if (collector != Collector.G1 || limit < ENOUGH) {
+         return null;
+      }
+
+      return arguments.contains("-XX:+UseG1GC") ? "-XX:+UseG1GC" : "";
    }
 
    /** The different limits that are given, the one that counts last. */

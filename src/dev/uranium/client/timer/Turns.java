@@ -7,9 +7,13 @@ import com.mojang.renderpearl.api.device.DeviceInfo;
 import com.sun.management.OperatingSystemMXBean;
 import dev.uranium.Uranium;
 import dev.uranium.client.distant.DistantLand;
+import dev.uranium.client.entity.CampfireFood;
+import dev.uranium.client.entity.SignLetters;
+import dev.uranium.client.entity.SignSides;
 import dev.uranium.client.hud.KeptText;
 import dev.uranium.client.hud.SteadyLines;
 import dev.uranium.client.hud.TextRate;
+import dev.uranium.client.particle.StillLight;
 import dev.uranium.client.sky.SkyBehindLand;
 import dev.uranium.client.sky.VeilArea;
 import dev.uranium.client.terrain.NarrowSight;
@@ -90,10 +94,14 @@ public final class Turns {
       SWITCHES.put("entities.kept_turns", LateModels::useKeptTurns);
       SWITCHES.put("entities.flat_poses", LateModels::useFlatPoses);
       SWITCHES.put("entities.whole_models", WholeModel::use);
+      SWITCHES.put("particles.kept_light", StillLight::use);
       SWITCHES.put("sky.behind_land", SkyBehindLand::use);
       SWITCHES.put("sky.small_veil", VeilArea::use);
+      SWITCHES.put("terrain.campfire_food", CampfireFood::use);
       SWITCHES.put("terrain.seen_boxes", SeenBoxes::use);
       SWITCHES.put("terrain.narrow_sight", NarrowSight::use);
+      SWITCHES.put("terrain.sign_letters", SignLetters::use);
+      SWITCHES.put("terrain.sign_sides", SignSides::use);
       SWITCHES.put("view.debug_text", on -> {
          KeptText.use(on);
          SteadyLines.use(on);

@@ -39,7 +39,7 @@ public final class LandPage extends SettingsPage {
          .lockedBecause(() -> DistantLand.isAvailable() ? "" : Words.ours("uranium.disabled_in_optimizations"));
       String usual = distant.tip();
       // Too long for a row, and this one is chosen when the page opens.
-      rows.add(distant.withTip(() -> DistantLand.madeByProcessor().isEmpty() ? usual : DistantLand.madeByProcessor()));
+      rows.add(distant.withTip(() -> DistantSettings.remark().isEmpty() ? usual : DistantSettings.remark()));
       rows.add(LandRows.slider(Joined.quality(), this.menu).lockedBecause(DistantSettings::whyLocked));
       rows.add(LandRows.slider("uranium.quality.range", Range.steps(), new DistantSettings.HowFar()).lockedBecause(DistantSettings::whyLocked));
       Joined buildings = Joined.buildings();

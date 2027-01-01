@@ -88,9 +88,10 @@ public final class JavaNotice {
          case TOO_LITTLE -> Component.translatable("uranium.java.too_little", JavaCheck.gigabytes(sizes.get(0)));
          case SLOW_COLLECTOR -> {
             String name = problem.collector() == JavaCheck.Collector.SERIAL ? "Serial" : "Parallel";
+            String better = JavaCheck.better(sizes.getFirst());
             yield problem.flag().isEmpty()
-               ? Component.translatable("uranium.java.collector", name)
-               : Component.translatable("uranium.java.collector_given", name, problem.flag());
+               ? Component.translatable("uranium.java.collector", name, better)
+               : Component.translatable("uranium.java.collector_given", name, problem.flag(), better);
          }
       };
    }

@@ -12,6 +12,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.attribute.EnvironmentAttributeReader;
@@ -49,10 +50,16 @@ public abstract class MadeWorld implements WorldGenLevel {
    static final BlockState AIR = Blocks.AIR.defaultBlockState();
    static final BlockState WATER = Blocks.WATER.defaultBlockState();
    final ServerLevel level;
-   private final RandomSource random = RandomSource.create(0L);
+   private static final Identifier RANDOM = Identifier.withDefaultNamespace("worldgen_region_random");
+   private RandomSource random = RandomSource.create(0L);
 
    MadeWorld(ServerLevel level) {
       this.level = level;
+   }
+
+   /** As in WorldGenRegion: what asks the world itself for a number, such as the carpet of pale gardens, gets those of this chunk, whatever grew before. */
+   final void startRandom(int blockX, int blockZ) {
+      this.random = this.level.getChunkSource().randomState().getOrCreateRandomFactory(RANDOM).at(blockX, 0, blockZ);
    }
 
    @Override
