@@ -8,7 +8,7 @@ import java.io.IOException;
 public final class Range {
    public static final int WORLD_BORDER = 30000000;
    public static final int USUAL = 4096;
-   private static final int[] STEPS = new int[]{512, 1024, 2048, 4096, 8192, 16384, 32768, 100000, 30000000};
+   private static final int[] STEPS = new int[]{512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 100000, 30000000};
    private static final String NAME = "distant.range";
    private static final Choices CHOICES = UraniumMixinPlugin.states().choices();
    private static int blocks = Math.clamp(CHOICES.number("distant.range", Integer.getInteger("uranium.distant.range", 4096)), 512, 30000000);
