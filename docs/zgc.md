@@ -26,10 +26,10 @@ Close the game first. Launchers move their settings around sometimes, so if some
 | Launcher | Steps |
 |---|---|
 | **ATLauncher** | One instance: Instances > your pack > Settings > Java/Minecraft > Java Parameters. All instances: Settings > Java/Minecraft > Java Parameters. Then save |
-| **Prism Launcher** | Right click your instance, Edit, then Settings, then the Java tab. Tick Java Arguments and put it into the box |
-| **Modrinth App** | Open your instance, then its settings, then Java and memory. Put it into Java arguments and save |
-| **CurseForge** | Settings, then Minecraft, then Java Settings. Put it into Additional Arguments. For a single modpack use its Profile Options |
-| **Minecraft Launcher** | Nothing to do. If you wrote your own arguments under Installations, Edit, More Options, JVM Arguments then add it there |
+| **Prism Launcher** | One instance: right click it > Edit > Settings > Java, tick Java Arguments and put it into the box. All instances: Settings > Java > Java Arguments |
+| **Modrinth App** | One instance: open it > its settings > Java and memory > Java arguments. All instances: Settings > Instance defaults > Java and memory > Java arguments. It saves by itself |
+| **CurseForge** | One modpack: My Modpacks > your pack > the three dots > Profile Options > Additional Arguments, then Done. All modpacks: Settings > Minecraft > Java Settings > Additional Arguments |
+| **Minecraft Launcher** | Nothing to do. If you wrote your own arguments under Installations > Edit > More Options > JVM Arguments then add it there and save |
 
 If there are other arguments in the box already, put a space between them.
 
