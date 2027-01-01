@@ -36,7 +36,7 @@ Run `python3 build.py`, everything you need before that is in [BUILDING.md](BUIL
 | `resources/` | Texts, pictures, sounds and shader files that go into the jar |
 | `stubs/` | A few interfaces of other mods, only for compiling |
 | `libraries/` | The small Gradle project that fetches Minecraft |
-| `docs/` | [How a change reaches a release](docs/release-flow.md) and the [known faults](docs/release/known-faults.md) |
+| `docs/` | [How a change reaches a release](docs/release-flow.md), the [known faults](docs/release/known-faults.md) and [how to turn on ZGC](docs/zgc.md) |
 | `.github/` | Issue forms, CI, the merge bot and the release workflows |
 
 Jars stay out of the repository, and CI rejects them.
