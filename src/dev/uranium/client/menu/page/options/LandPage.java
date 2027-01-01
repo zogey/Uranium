@@ -51,7 +51,7 @@ public final class LandPage extends SettingsPage {
             "uranium.quality.fixed_trees",
             "uranium.quality.fixed_trees",
             DistantSettings::areTreesFixed,
-            on -> Optimizations.choose("generation.fixed_trees", on)
+            on -> this.menu.notice(Optimizations.choose("generation.fixed_trees", on))
          ).lockedBecause(DistantSettings::whyNoFixedTrees)
       );
       rows.add(this.link("uranium.quality.sky", "uranium.quality.sky", () -> new SkyPage(this)));
