@@ -18,16 +18,39 @@ interface Step {
    }
 
    static Step until(double longest, BooleanSupplier condition) {
-      return seconds -> seconds >= longest || condition.getAsBoolean();
+      return until(null, longest, condition);
+   }
+
+   /** As above, but a wait that runs out is remembered for a saved Benchmark run. Timing is unchanged. */
+   static Step until(String wait, double longest, BooleanSupplier condition) {
+      return seconds -> {
+         if (seconds >= longest) {
+            if (wait != null && !condition.getAsBoolean()) {
+               Director.waitExpired(wait, longest);
+            }
+
+            return true;
+         }
+
+         return condition.getAsBoolean();
+      };
    }
 
    static Step require(double longest, BooleanSupplier condition) {
+      return require(null, longest, condition);
+   }
+
+   static Step require(String wait, double longest, BooleanSupplier condition) {
       return seconds -> {
          if (condition.getAsBoolean()) {
             return true;
          }
 
          if (seconds >= longest) {
+            if (wait != null) {
+               Director.waitExpired(wait, longest);
+            }
+
             Director.stop();
          }
 

@@ -26,6 +26,11 @@ public final class Director {
    private static @Nullable Runnable atEnd;
    private static String title = "";
    private static String line = "";
+   private static List<String> runScenes = List.of();
+   private static final List<Director.Result> runResults = new ArrayList<>();
+   private static final List<Director.Wait> runWaits = new ArrayList<>();
+   private static boolean saveRun;
+   private static @Nullable String runScene;
 
    private Director() {
    }
@@ -40,8 +45,39 @@ public final class Director {
       STEPS.addAll(steps);
    }
 
+   /** A Benchmark run, if its results are to be saved. Shows and scene visits never call this. */
+   static void beginRun(List<String> scenes) {
+      runScenes = List.copyOf(scenes);
+      runResults.clear();
+      runWaits.clear();
+      runScene = null;
+      saveRun = BenchmarkResults.saves();
+   }
+
+   static void scene(String id) {
+      runScene = id;
+   }
+
+   static void waitExpired(String wait, double longest) {
+      if (saveRun) {
+         runWaits.add(new Director.Wait(runScene, wait, longest));
+      }
+   }
+
    static void stop() {
       FrameTimes.end(0);
+      if (saveRun) {
+         List<Director.Result> results = List.copyOf(runResults);
+         boolean complete = results.stream().map(Director.Result::id).toList().equals(runScenes);
+         Conditions.Scene afterRun = results.isEmpty() ? null : eye.get();
+         BenchmarkResults.write(runScenes, results, List.copyOf(runWaits), complete, afterRun);
+      }
+
+      saveRun = false;
+      runScenes = List.of();
+      runResults.clear();
+      runWaits.clear();
+      runScene = null;
       STEPS.clear();
       now = null;
       inside = false;
@@ -88,10 +124,19 @@ public final class Director {
       return Meter.mark();
    }
 
-   static void note(String name, Meter.Speed speed, Director.@Nullable Extra extra) {
+   static void note(String id, String name, Meter.Speed speed, Director.@Nullable Extra extra) {
       FrameTimes.Times times = FrameTimes.end(speed.frames());
       Conditions.Scene after = eye.get();
-      RESULTS.add(new Director.Result(name, speed, times, Conditions.land(landBefore, DistantLand.stand()), before == null ? after : before, after, extra));
+      DistantLand.Stand landAfter = DistantLand.stand();
+      List<Director.Wait> waits = runWaits.stream().filter(wait -> id.equals(wait.scene())).toList();
+      runWaits.removeIf(wait -> id.equals(wait.scene()));
+      Director.Result result = new Director.Result(
+         id, name, speed, times, Conditions.land(landBefore, landAfter), landBefore, landAfter, before == null ? after : before, after, extra, waits
+      );
+      RESULTS.add(result);
+      if (saveRun) {
+         runResults.add(result);
+      }
    }
 
    public static List<Director.Result> results() {
@@ -135,8 +180,22 @@ public final class Director {
    }
 
    public record Result(
-      String name, Meter.Speed speed, FrameTimes.Times times, String land, Conditions.Scene before, Conditions.Scene after, Director.@Nullable Extra extra
+      String id,
+      String name,
+      Meter.Speed speed,
+      FrameTimes.Times times,
+      String land,
+      DistantLand.Stand landStart,
+      DistantLand.Stand landEnd,
+      Conditions.Scene before,
+      Conditions.Scene after,
+      Director.@Nullable Extra extra,
+      List<Director.Wait> expiredWaits
    ) {
+   }
+
+   /** A wait that ran out before a scene was measured. The scene is empty for a wait while the world was opening. */
+   public record Wait(@Nullable String scene, String name, double limitSeconds) {
    }
 
    /** What only one test measures: a whole sentence for the report, and a short row for the results page. */
