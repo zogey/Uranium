@@ -1,6 +1,6 @@
 # Uranium: known faults
 
-State: 0.1.2+test19, 2 January 2027. Uranium is a test version. If a world is important to you, make a copy first, as with every mod.
+State: 0.1.2+test19.hotfix1, 2 January 2027. Uranium is a test version. If a world is important to you, make a copy first, as with every mod.
 
 **In the picture**
 - After a teleport, in fast flight and in worlds made without Fixed Trees, land shows guessed trees until finer land comes with the real ones. You can see them change.
@@ -31,7 +31,8 @@ State: 0.1.2+test19, 2 January 2027. Uranium is a test version. If a world is im
 **Saved Land**
 - Only what was finished is saved. If you leave before that, the rest is made when you join again.
 - Stairs and fences of distant land (Ultra) aren't saved.
-- At Ultra with a large range a world may need more than 512 MB, and then some land is made again each time. You can set Saved Land higher.
+- At Ultra with a large range, saved land can need more than 512 MB once you travel far. Then the oldest is made again when you come back. You can set Saved Land higher.
+- After an update of Uranium or another mod, saved land is made again once. Land you have explored stays.
 
 **In the Nether**
 - There is no distant land. On the roof with the fog switched off you see it end at the render distance.

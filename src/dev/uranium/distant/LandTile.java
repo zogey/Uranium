@@ -549,6 +549,10 @@ public final class LandTile {
       return this.lit && this.level < 2 && this.lamps != null || this.hasGaps() || this.hasVisitedShapes();
    }
 
+   public boolean isShaped() {
+      return this.shaped;
+   }
+
    /**
     * Whether one of its own explored columns has a highest block with a shape, or blocks between its footing and its top (Middle). Far away it is marked plain
     * instead, so that it is made again when one comes closer.
