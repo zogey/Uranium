@@ -49,6 +49,7 @@
 		"core.MarksMixin",
 		"core.MinecraftMixin",
 		"core.OutlineAccessor",
+		"core.PreferredGraphicsApiMixin",
 		"core.RefusedSubmitMixin",
 		"core.SmoothEdgesMixin",
 		"core.VulkanConstStorageMixin",
