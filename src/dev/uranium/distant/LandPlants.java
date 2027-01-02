@@ -72,6 +72,7 @@ public final class LandPlants {
    /** The coarsest level whose pieces take their trees from the lists. */
    private static final int LAST_SHARED = Math.clamp(Integer.getInteger("uranium.distant.shared_level", 2), 0, LAST_REAL);
    private static final boolean SHARED = UraniumMixinPlugin.states().isOn("distant.shared_trees");
+   static final boolean PACKED_TREE_GROUND = UraniumMixinPlugin.states().isOn("distant.packed_tree_ground");
    /** Chorus plants and gateways, only there in the End. */
    private static final boolean CHORUS = UraniumMixinPlugin.states().isOn("distant.end_plants");
    private static final float WOOD = 0.3F;
@@ -368,11 +369,14 @@ public final class LandPlants {
             boolean[] isLost = new boolean[1];
             around[i] = this.groves.get(x, z, isExact, round >= around.length, () -> {
                int ring = floorsAround(isExact);
-               LandTile[] land = new LandTile[(2 * ring + 1) * (2 * ring + 1)];
+               int side = 2 * ring + 1;
+               boolean ordered = ring != 0 && this.all != null;
+               Floors.Floor[] packed = ordered && PACKED_TREE_GROUND ? new Floors.Floor[side * side] : null;
+               LandTile[] land = packed == null ? new LandTile[side * side] : null;
 
-               for (int k = 0; k < land.length; k++) {
-                  int landX = x + k / (2 * ring + 1) - ring;
-                  int landZ = z + k % (2 * ring + 1) - ring;
+               for (int k = 0; k < side * side; k++) {
+                  int landX = x + k / side - ring;
+                  int landZ = z + k % side - ring;
                   Floors.Floor floor = this.floors.get(landX, landZ, isExact);
                   if (floor == null) {
                      if (tile.isPatient || isExact && tile.keepsOld) {
@@ -385,10 +389,16 @@ public final class LandPlants {
                      floor = this.floors.keep(next);
                   }
 
-                  land[k] = floor.tile(0, landX, landZ);
+                  if (packed == null) {
+                     land[k] = floor.tile(0, landX, landZ);
+                  } else {
+                     packed[k] = floor;
+                  }
                }
 
-               return ring == 0 || this.all == null ? this.growAlone(land[land.length / 2]) : this.growInOrder(land);
+               // The list keeps the middle piece's own ground and water, including its border.
+               LandTile middle = packed == null ? land[land.length / 2] : packed[packed.length / 2].tile(0, x, z);
+               return ordered ? this.growInOrder(middle, land, packed) : this.growAlone(middle);
             });
             if (isLost[0]) {
                tile.isDropped = !tile.isPatient;
@@ -558,16 +568,25 @@ public final class LandPlants {
 
    /**
     * The same in a world with fixed trees: chunk after chunk as the game does it there, first those around that come before one of the four in the middle.
-    * land: 5 x 5 pieces of ground.
+    * The 5 x 5 pieces of ground are either packed or already made into tiles.
     */
-   private Groves.Grove growInOrder(LandTile[] land) {
-      LandTile tile = land[land.length / 2];
+   private Groves.Grove growInOrder(LandTile tile, LandTile @Nullable [] land, Floors.Floor @Nullable [] packed) {
       int around = LIST + AROUND;
       PlantWorld world = this.worlds.get();
       world.reset(tile.x - around, tile.z - around, LIST + 2 * around);
-      world.cover(land);
-      this.buildings.build(world, null, false);
-      world.startRecord();
+      try {
+         world.cover(land, packed);
+         this.buildings.build(world, null, false);
+         world.startRecord();
+         this.growChunks(world, around);
+      } finally {
+         world.releaseGround();
+      }
+
+      return world.endRecord(tile, block -> this.form(block) != LandPlants.Form.NOTHING || Sprouts.ON && Sprouts.is(block));
+   }
+
+   private void growChunks(PlantWorld world, int around) {
       boolean[] needed = NEEDED;
 
       for (int turn = 0; turn < FixedTrees.TURNS; turn++) {
@@ -597,7 +616,6 @@ public final class LandPlants {
       }
 
       world.putWaiting();
-      return world.endRecord(tile, block -> this.form(block) != LandPlants.Form.NOTHING || Sprouts.ON && Sprouts.is(block));
    }
 
    /** All chunks that growInOrder has room for, to a side: four around the two of the list, and one more at each end where nothing grows. */

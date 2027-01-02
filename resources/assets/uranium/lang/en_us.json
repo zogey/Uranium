@@ -224,6 +224,8 @@
 	"uranium.optimizations.on": "%s of %s on",
 	"uranium.optimizations.tree_biomes": "Distant land, ground under trees",
 	"uranium.optimizations.tree_biomes.tip": "Reuses the positions of nearby biome samples while finding the blocks under distant trees. Each block still gets its own biome.",
+	"uranium.optimizations.packed_tree_ground": "Distant land, less copying for trees",
+	"uranium.optimizations.packed_tree_ground.tip": "With Fixed Trees, reads the ground around distant trees straight from the cache. This avoids making a full copy for each neighboring piece of land.",
 	"uranium.optimizations.restart": "Restart the game to apply your changes.",
 	"uranium.optimizations.not_saved": "Could not save this.",
 	"uranium.optimizations.other_mod": "Off because %s already does this.",

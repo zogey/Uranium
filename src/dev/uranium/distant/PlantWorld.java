@@ -46,8 +46,10 @@ public final class PlantWorld extends MadeWorld {
    final BlockState[] soil = new BlockState[25600];
    final int[] below = new int[25600];
    final Holder<Biome>[] biomes = new Holder[25600];
-   /** Where the blocks below the top one are. */
-   private final LandTile[] lands = new LandTile[25600];
+   /** For each column, which of the 25 pieces holds its layers and where in that piece to look. */
+   private LandTile @Nullable [] lands;
+   private Floors.Floor @Nullable [] packed;
+   private final byte[] landPieces = new byte[25600];
    private final short[] landColumns = new short[25600];
    /** The number of its kind for each block. A big village alone can have more than 256 kinds, so a byte is too small. */
    private final short[] grown = new short[1945600];
@@ -196,10 +198,15 @@ public final class PlantWorld extends MadeWorld {
       this.waiting.clear();
    }
 
-   /** Lays pieces of the finest ground under this world, as many to each side of the middle one. Beyond them the land goes on as it ends. */
-   void cover(LandTile[] land) {
+   /**
+    * Lays pieces of the finest ground under this world. Beyond them the land goes on as it ends.
+    * Ordered lists supply only packed floors with PACKED_TREE_GROUND on, only tiles with it off.
+    */
+   void cover(LandTile @Nullable [] land, Floors.Floor @Nullable [] packed) {
+      this.lands = land;
+      this.packed = packed;
       int beside = (this.size - 32) / 2;
-      int wide = (int)Math.round(Math.sqrt(land.length));
+      int wide = (int)Math.round(Math.sqrt(packed != null ? packed.length : land.length));
       int around = wide / 2 * 32;
 
       for (int x = 0; x < this.size; x++) {
@@ -207,18 +214,52 @@ public final class PlantWorld extends MadeWorld {
 
          for (int z = 0; z < this.size; z++) {
             int landZ = Math.clamp(z - beside, -around, 31 + around);
-            LandTile tile = land[(landX + around >> 5) * wide + (landZ + around >> 5)];
+            int piece = (landX + around >> 5) * wide + (landZ + around >> 5);
             int i = LandTile.index(landX & 31, landZ & 31);
             int to = x * this.size + z;
-            this.ground[to] = tile.ground[i];
-            this.surface[to] = (short)Math.max(tile.ground[i], tile.water[i]);
-            this.soil[to] = tile.top[i] == null ? Blocks.STONE.defaultBlockState() : tile.top[i];
-            this.below[to] = tile.below[i];
-            this.biomes[to] = tile.biome[i];
-            this.lands[to] = tile;
+            short ground;
+            short water;
+            BlockState top;
+            if (packed != null) {
+               Floors.Floor floor = packed[piece];
+               ground = floor.ground(i);
+               water = floor.water(i);
+               top = floor.top(i);
+               this.below[to] = floor.below(i);
+               this.biomes[to] = floor.biome(i);
+            } else {
+               LandTile tile = land[piece];
+               ground = tile.ground[i];
+               water = tile.water[i];
+               top = tile.top[i];
+               this.below[to] = tile.below[i];
+               this.biomes[to] = tile.biome[i];
+            }
+
+            this.ground[to] = ground;
+            this.surface[to] = (short)Math.max(ground, water);
+            this.soil[to] = top == null ? Blocks.STONE.defaultBlockState() : top;
+            this.landPieces[to] = (byte)piece;
             this.landColumns[to] = (short)i;
          }
       }
+   }
+
+   private @Nullable BlockState layer(int column, int deep) {
+      int piece = this.landPieces[column];
+      int i = this.landColumns[column];
+      if (this.packed != null) {
+         return this.packed[piece].layer(i, deep);
+      }
+
+      return this.lands == null ? null : this.lands[piece].layer(i, deep);
+   }
+
+   /** The thread keeps this world between lists. It needn't keep their ground. */
+   void releaseGround() {
+      this.inOrder = false;
+      this.lands = null;
+      this.packed = null;
    }
 
    /** What comes now belongs to this chunk. own: remember its trees. */
@@ -499,7 +540,7 @@ public final class PlantWorld extends MadeWorld {
       }
 
       if (this.inOrder) {
-         BlockState layer = this.lands[column].layer(this.landColumns[column], deep);
+         BlockState layer = this.layer(column, deep);
          return layer == null ? Blocks.STONE.defaultBlockState() : layer;
       }
 
@@ -986,7 +1027,7 @@ public final class PlantWorld extends MadeWorld {
    private int floor(int column, int y, Types type, boolean isGrown) {
       for (int deep = 0; deep < LandTile.LAYERS; deep++) {
          int kind = isGrown ? this.kind(column, y - deep) : 0;
-         BlockState block = kind != 0 ? this.block(kind) : deep == 0 ? this.soil[column] : this.lands[column].layer(this.landColumns[column], deep);
+         BlockState block = kind != 0 ? this.block(kind) : deep == 0 ? this.soil[column] : this.layer(column, deep);
          if (block == null || type.isOpaque().test(block)) {
             return y - deep;
          }
