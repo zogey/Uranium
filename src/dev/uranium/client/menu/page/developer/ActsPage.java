@@ -60,28 +60,26 @@ final class ActsPage extends Page {
             public String text() {
                return NewLand.seconds() + " s";
             }
-        }), "uranium.tests.newland.seconds"));
-        
+         }), "uranium.tests.newland.seconds"));
 
-      rows.add(Make.withTip(new Slider("uranium.tests.newland.speed", Words.ours("uranium.tests.newland.speed"), 8, new Slider.Setting() {
-         @Override
-         public double fraction() {
-            return NewLand.speedFraction();
-         }
+         rows.add(Make.withTip(new Slider("uranium.tests.newland.speed", Words.ours("uranium.tests.newland.speed"), 8, new Slider.Setting() {
+            @Override
+            public double fraction() {
+               return NewLand.speedFraction();
+            }
 
-         @Override
-         public void set(double fraction) {
-            NewLand.setSpeed((int)Math.round(fraction * 8));
-         }
+            @Override
+            public void set(double fraction) {
+               NewLand.setSpeed((int)Math.round(fraction * 8));
+            }
 
-         @Override
+            @Override
             public String text() {
                return NewLand.speed() + " blocks/s";
             }
-         }), "uranium.tests.newland.speed"));  
+         }), "uranium.tests.newland.speed"));
       }
 
       return new Rows(rows);
-      
    }
 }

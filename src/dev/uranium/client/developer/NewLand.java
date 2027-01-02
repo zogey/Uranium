@@ -15,7 +15,8 @@ public final class NewLand {
    private static int seconds = 30;
    private static int speed = 128;
    private static final List<Integer> SPEEDS = List.of(32, 48, 64, 80, 96, 128, 160, 200, 250);
-   private static final int SIDE = 8;   // chunks checked to each side of the flight
+   private static final int WIDEST = 8;   // most chunks checked to each side of the flight
+   private static int side;
    private static int column;
    private static int seen;
    private static int there;
@@ -45,7 +46,10 @@ public final class NewLand {
 
    static void resetCount() {
       // column starts at player render distance, so we don't count chunks that are already loaded when the test starts
-      column = Minecraft.getInstance().options.getEffectiveRenderDistance();
+      int distance = Minecraft.getInstance().options.getEffectiveRenderDistance();
+      column = distance;
+      // the server sends nothing far outside the render distance, so don't look there
+      side = Math.min(WIDEST, distance);
       seen = 0;
       there = 0;
    }
@@ -55,7 +59,7 @@ public final class NewLand {
       int now = Mth.floor(x) >> 4;   // we get the current chunk (divide by 16, rounding down)
       while (column < now) {         // while instead of if because a slow frame may jump over a column
          column++;
-         for (int z = -SIDE; z <= SIDE; z++) {
+         for (int z = -side; z <= side; z++) {
             seen++;
             if (level.getChunkSource().getChunk(column, z, ChunkStatus.FULL, false) != null) {
                there++;
