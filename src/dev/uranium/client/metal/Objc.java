@@ -42,6 +42,7 @@ final class Objc {
    private static final MethodHandle SEND_3 = longs(3);
    private static final MethodHandle SEND_4 = longs(4);
    private static final MethodHandle SEND_5 = longs(5);
+   private static final MethodHandle SEND_6 = longs(6);
    private static final MethodHandle SEND_9 = longs(9);
    // The same without telling the JVM that the thread is away. Only for short calls that never wait: those of an encoder.
    private static final MethodHandle QUICK_1 = longs(1, Linker.Option.critical(false));
@@ -95,7 +96,11 @@ final class Objc {
 
          return result;
       } catch (Throwable error) {
-         throw error instanceof Error fatal ? fatal : failed(error);
+         if (error instanceof Error fatal) {
+            throw fatal;
+         }
+
+         throw failed(error);
       }
    }
 
@@ -271,6 +276,15 @@ final class Objc {
    static long send(long object, long selector, long a, long b, long c, long d, long e) {
       try {
          return (long)SEND_5.invokeExact(object, selector, a, b, c, d, e);
+      } catch (Throwable error) {
+         throw failed(error);
+      }
+   }
+
+   /** Two numbers and two ranges, each a start and a length. Ranges are small enough to go like two numbers. */
+   static long sendRanges(long object, long selector, long a, long b, long start, long length, long start2, long length2) {
+      try {
+         return (long)SEND_6.invokeExact(object, selector, a, b, start, length, start2, length2);
       } catch (Throwable error) {
          throw failed(error);
       }
