@@ -48,19 +48,19 @@ final class LandList implements AutoCloseable {
     * 0 is for tests: always.
     */
    private static final int PAYS_FROM = Integer.getInteger("uranium.distant.listFrom", 15000);
-   private static final int SLOTS = 4;
-   private static final int FRAME_BYTES = 512;
+   static final int SLOTS = 4;
+   static final int FRAME_BYTES = 512;
    private static final int BUFFERS = 15;
-   private static final int ARGS_BYTES = 512;
+   static final int ARGS_BYTES = 512;
    // Places in args, the same numbers as in land_list.comp.
-   private static final int GROUPS_16_PAGES = 3;
-   private static final int GROUPS_64_PAGES = 6;
-   private static final int GROUPS_PAGE = 9;
-   private static final int GROUPS_SUMS = 12;
-   private static final int GROUPS_SUMS_ABOVE = 15;
-   private static final int DRAWS = 24;
+   static final int GROUPS_16_PAGES = 3;
+   static final int GROUPS_64_PAGES = 6;
+   static final int GROUPS_PAGE = 9;
+   static final int GROUPS_SUMS = 12;
+   static final int GROUPS_SUMS_ABOVE = 15;
+   static final int DRAWS = 24;
    private static final int OLD_WAY = 60;
-   private static final int TOTALS = 64;
+   static final int TOTALS = 64;
    private static final int FIRST_ROOM = 1 << 20;
    /** A smaller number is only for tests of a list that is too short. */
    private static final int MOST_ROOM = Integer.getInteger("uranium.distant.list", 1 << 22);
@@ -186,7 +186,7 @@ final class LandList implements AutoCloseable {
       }
    }
 
-   private static String source() {
+   static String source() {
       try (InputStream in = LandList.class.getResourceAsStream("/uranium/land_list.comp")) {
          return new String(in.readAllBytes(), StandardCharsets.UTF_8);
       } catch (IOException | NullPointerException e) {
@@ -194,8 +194,13 @@ final class LandList implements AutoCloseable {
       }
    }
 
-   private ComputePipeline step(String source, int step, String more) {
+   /** The source of one step, with its number and what else is different behind the first line. */
+   static String program(String source, int step, String more) {
       int line = source.indexOf('\n') + 1;
+      return source.substring(0, line) + "#define STEP " + step + "\n" + more + source.substring(line);
+   }
+
+   private ComputePipeline step(String source, int step, String more) {
       ComputePipeline.Binding[] bindings = new ComputePipeline.Binding[BUFFERS];
 
       for (int i = 0; i < BUFFERS; i++) {
@@ -203,11 +208,11 @@ final class LandList implements AutoCloseable {
       }
 
       return new ComputePipeline(
-         this.device, "uranium_land_list_" + step + ".comp", source.substring(0, line) + "#define STEP " + step + "\n" + more + source.substring(line), bindings, 12, 2
+         this.device, "uranium_land_list_" + step + ".comp", program(source, step, more), bindings, 12, 2
       );
    }
 
-   private static int above(int count) {
+   static int above(int count) {
       return (count + 255) / 256 + 1;
    }
 
@@ -419,18 +424,25 @@ final class LandList implements AutoCloseable {
    }
 
    private void writeFrame(View view) {
-      ByteBuffer out = MemoryUtil.memByteBuffer(this.frame.address() + (long)this.slot * FRAME_BYTES, FRAME_BYTES);
+      write(
+         MemoryUtil.memByteBuffer(this.frame.address() + (long)this.slot * FRAME_BYTES, FRAME_BYTES),
+         view, this.number, this.count, this.room, this.pieceRoom, this.pageRoom, this.off
+      );
+   }
+
+   /** The block "Frame" of land_list.comp. */
+   static void write(ByteBuffer out, View view, int number, int count, int room, int pieceRoom, int pageRoom, float off) {
       LandMatrix matrix = view.matrix;
       matrix.matrix().get(0, out);
       MemoryUtil.memCopy(MemoryUtil.memAddress(view.planes), MemoryUtil.memAddress(out) + 64L, 96L);
       out.putFloat(160, view.moveX).putFloat(164, view.moveY).putFloat(168, view.moveZ).putFloat(172, view.allReal);
       out.putFloat(176, view.aheadX).putFloat(180, view.aheadY).putFloat(184, view.aheadZ).putFloat(188, view.allPlain);
-      out.putInt(192, matrix.blockX()).putInt(196, matrix.blockY()).putInt(200, matrix.blockZ()).putInt(204, this.number + 1);
+      out.putInt(192, matrix.blockX()).putInt(196, matrix.blockY()).putInt(200, matrix.blockZ()).putInt(204, number + 1);
       out.putFloat(208, matrix.offsetX()).putFloat(212, matrix.offsetY()).putFloat(216, matrix.offsetZ()).putFloat(220, matrix.wider());
-      out.putFloat(224, matrix.clearWater()).putFloat(228, 1.0F).putFloat(232, this.off).putFloat(236, 0.0F);
-      out.putInt(240, view.chunkX).putInt(244, view.chunkZ).putInt(248, view.reach).putInt(252, this.count);
-      out.putInt(256, this.width).putInt(260, this.height).putInt(264, (this.width + 7) / 8).putInt(268, this.room);
-      out.putInt(272, this.pieceRoom).putInt(276, this.pieceRoom + above(this.pieceRoom)).putInt(280, this.pageRoom).putInt(284, this.pageRoom + above(this.pageRoom));
+      out.putFloat(224, matrix.clearWater()).putFloat(228, 1.0F).putFloat(232, off).putFloat(236, 0.0F);
+      out.putInt(240, view.chunkX).putInt(244, view.chunkZ).putInt(248, view.reach).putInt(252, count);
+      out.putInt(256, view.width).putInt(260, view.height).putInt(264, (view.width + 7) / 8).putInt(268, room);
+      out.putInt(272, pieceRoom).putInt(276, pieceRoom + above(pieceRoom)).putInt(280, pageRoom).putInt(284, pageRoom + above(pageRoom));
    }
 
    boolean fits(int width, int height) {

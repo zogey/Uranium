@@ -1,6 +1,6 @@
 #version 460
 // One dense list of the rectangles of far land that can be seen: dev.uranium.client.distant.LandList says how the steps belong together.
-// LandList puts "#define STEP n" and the widths behind the first line.
+// LandList and MetalLandCuller put "#define STEP n" and the widths behind the first line.
 
 struct Piece {
     vec4 minPosAndFirst;
@@ -137,7 +137,11 @@ vec4 toScreen(vec3 pos) {
 }
 
 // Whether depth is further away than everything in these pixels. Reads 32 numbers at most, larger ones count as seen.
+// BLIND: drawn into a picture of another size than the list was made for, so its depth says nothing about these pixels.
 bool isHidden(ivec4 pixels, float nearest) {
+#ifdef BLIND
+    return false;
+#endif
     ivec2 size = pixels.zw - pixels.xy + 1;
     // Rounding of the card between the corners.
     nearest *= 1.00002;
@@ -180,6 +184,10 @@ bool isHidden(ivec4 pixels, float nearest) {
 // Pixels with their middle between two places on the screen, or none if the first is larger than the last.
 ivec4 middles(vec2 low, vec2 high) {
     vec2 limit = vec2(screen.xy);
+#ifdef BLIND
+    low -= 2.0;
+    high += 2.0;
+#endif
     return ivec4(ivec2(ceil(clamp(low - water.z, vec2(-1.0), limit + 1.0) - 0.5)), ivec2(floor(clamp(high + water.z, vec2(-1.0), limit + 1.0) - 0.5)));
 }
 
@@ -397,6 +405,18 @@ void main() {
             all.z = min(all.z, FIRST_ROOM - all.x - all.y);
             sum = all.x + all.y + all.z;
         }
+
+#ifdef CUT
+        // Without another way to draw, the far end of a second list that is too long is cut off as well. It comes one frame later.
+        if (second != 0u) {
+            uint left = uint(screen.w) - before;
+            all.x = min(all.x, left);
+            all.y = min(all.y, left - all.x);
+            all.z = min(all.z, left - all.x - all.y);
+            all.w = min(all.w, left - all.x - all.y - all.z);
+            sum = all.x + all.y + all.z + all.w;
+        }
+#endif
 
         args[TOTALS + second] = sum;
         bool room = before + sum <= (second == 0u ? FIRST_ROOM : uint(screen.w));
