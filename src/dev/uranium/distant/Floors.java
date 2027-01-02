@@ -239,20 +239,51 @@ final class Floors {
          return Arrays.copyOf(kinds, count);
       }
 
+      short ground(int i) {
+         return this.low == null ? this.ground[i] : (short)(this.lowest + (this.low[i] & 0xFF));
+      }
+
+      short water(int i) {
+         return this.water[this.water.length == 1 ? 0 : i];
+      }
+
+      @Nullable BlockState top(int i) {
+         return this.tops[this.top == null ? 0 : this.top[i] & 0xFF];
+      }
+
+      @Nullable Holder<Biome> biome(int i) {
+         return this.biomes[this.biome == null ? 0 : this.biome[i] & 0xFF];
+      }
+
+      int below(int i) {
+         return this.below == null ? 0 : this.below[i];
+      }
+
+      /** As in LandTile.layer, the first block below the top is at depth one. */
+      @Nullable BlockState layer(int column, int deep) {
+         if (this.layers == null || deep > LandTile.LAYERS) {
+            return null;
+         }
+
+         int row = this.layerRows == null ? column : this.layerRows[column];
+         return this.layerKinds[this.layers[row * LandTile.LAYERS + deep - 1] & 0xFF];
+      }
+
       LandTile tile(int level, int tileX, int tileZ) {
          LandTile tile = LandTile.floor(level, tileX, tileZ);
 
          for (int i = 0; i < tile.ground.length; i++) {
-            tile.ground[i] = this.low == null ? this.ground[i] : (short)(this.lowest + (this.low[i] & 0xFF));
-            tile.water[i] = this.water[this.water.length == 1 ? 0 : i];
-            tile.top[i] = this.tops[this.top == null ? 0 : this.top[i] & 0xFF];
-            tile.biome[i] = this.biomes[this.biome == null ? 0 : this.biome[i] & 0xFF];
+            tile.ground[i] = this.ground(i);
+            tile.water[i] = this.water(i);
+            tile.top[i] = this.top(i);
+            tile.biome[i] = this.biome(i);
          }
 
          if (this.below != null) {
             System.arraycopy(this.below, 0, tile.below, 0, this.below.length);
          }
 
+         // Shared with the cached floor, not copied: read-only once kept, nobody writes them.
          tile.layerRows = this.layerRows;
          tile.layers = this.layers;
          tile.layerKinds = this.layerKinds;

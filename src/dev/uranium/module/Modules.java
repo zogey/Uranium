@@ -882,6 +882,12 @@ public final class Modules {
          "Only the offsets of the same corners are reused. Each block still chooses its own nearest biome sample, in the same order."
       );
       add(
+         "distant.packed_tree_ground",
+         "uranium.optimizations.packed_tree_ground",
+         "uranium.optimizations.packed_tree_ground.tip",
+         "Trees read the same heights, water, soil layers and biomes on both sides of each border and grow in the same order."
+      );
+      add(
          "distant.trees_at_once",
          "Distant land, trees right from the start",
          "Finer pieces of distant land come with their real trees at once. Without this many show guessed trees first, and those change into others while you look. Right after a flight 1 % of the picture was still wrong instead of 11 %.",
