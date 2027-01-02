@@ -32,6 +32,9 @@ final class ResultsPage extends Page {
 
       for (Director.Result result : Director.results()) {
          rows.add(new Fact(result.name(), Words.ours("uranium.results.speed", Math.round(result.speed().fps()), Math.round(result.speed().low()))));
+         if (result.extra() != null) {
+            rows.add(new Fact(result.extra().label(), result.extra().value()));
+         }
       }
 
       return new SingleColumn(rows);

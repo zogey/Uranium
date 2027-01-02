@@ -81,6 +81,9 @@ public final class Report {
          String changed = result.after().unlike(result.before());
          text.append(unlike.isEmpty() ? "" : " [unlike the first scene: " + unlike + "]");
          text.append(changed.isEmpty() ? "" : " [CHANGED WHILE IT WAS MEASURED, so it doesn't count: " + changed + "]").append('\n');
+         if (result.extra() != null) {
+            text.append("  ").append(result.extra().report()).append('\n');
+         }
       }
 
       return text.toString();
