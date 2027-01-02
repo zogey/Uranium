@@ -88,10 +88,10 @@ public final class Director {
       return Meter.mark();
    }
 
-   static void note(String name, Meter.Speed speed) {
+   static void note(String name, Meter.Speed speed, Director.@Nullable Extra extra) {
       FrameTimes.Times times = FrameTimes.end(speed.frames());
       Conditions.Scene after = eye.get();
-      RESULTS.add(new Director.Result(name, speed, times, Conditions.land(landBefore, DistantLand.stand()), before == null ? after : before, after));
+      RESULTS.add(new Director.Result(name, speed, times, Conditions.land(landBefore, DistantLand.stand()), before == null ? after : before, after, extra));
    }
 
    public static List<Director.Result> results() {
@@ -134,6 +134,12 @@ public final class Director {
       }
    }
 
-   public record Result(String name, Meter.Speed speed, FrameTimes.Times times, String land, Conditions.Scene before, Conditions.Scene after) {
+   public record Result(
+      String name, Meter.Speed speed, FrameTimes.Times times, String land, Conditions.Scene before, Conditions.Scene after, Director.@Nullable Extra extra
+   ) {
+   }
+
+   /** What only one test measures: a whole sentence for the report, and a short row for the results page. */
+   public record Extra(String report, String label, String value) {
    }
 }

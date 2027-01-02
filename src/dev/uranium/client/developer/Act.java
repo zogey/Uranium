@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.DoubleConsumer;
+import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.util.Mth;
@@ -67,7 +68,7 @@ public enum Act {
             });
          }
 
-         steps.add(Step.run(() -> Director.note(I18n.get("uranium.shows.jumps"), Meter.since(mark[0]))));
+         steps.add(Step.run(() -> Director.note(I18n.get("uranium.shows.jumps"), Meter.since(mark[0]), null)));
       }
    },
    FLIGHT(true, "uranium.shows.flight", "uranium.shows.flight.line") {
@@ -111,6 +112,26 @@ public enum Act {
          steps.add(Step.until(60.0, TestWorld::isSettled));
          steps.add(Step.move(10.0, seconds -> Director.place(seconds * 40.0, 140.0, 0.0, -90.0, 15.0)));
          steps.add(this.measured("uranium.tests.flying", 10.0, seconds -> Director.place(400.0 - seconds * 40.0, 140.0, 0.0, 90.0, 15.0)));
+      }
+   },
+   NEW_LAND(false, "uranium.tests.newland", "uranium.tests.newland.line") {
+      @Override
+      void add(List<Step> steps, Stage stage) {
+         int length = NewLand.seconds();
+         int speed = NewLand.speed();
+         steps.add(Step.run(() -> stage.land(false, stage.range())));
+         steps.addAll(Act.go(0.0, 165.0, 0.0, -90.0, 12.0));
+         steps.add(Step.until(60.0, TestWorld::isSettled));
+         steps.add(Step.run(NewLand::resetCount));
+         
+         //we don't need initial move like in FLYING because we are testing new land generation, so 
+         //we want to start at 0,0 and move away from it
+         steps.add(this.measured("uranium.tests.newland", length, seconds -> {
+            double way = speed * (seconds);
+            Director.place(way, 165.0, 0.0, -90.0, 12.0);
+            this.say(Act.number(way));
+            NewLand.count(Minecraft.getInstance().level, way);
+         }, NewLand::result));
       }
    },
    MOBS(false, "uranium.tests.mobs", "uranium.tests.mobs.line") {
@@ -175,8 +196,12 @@ public enum Act {
    abstract void add(List<Step> var1, Stage var2);
 
    public static void play(List<Act> acts, Runnable finished) {
-      List<Step> steps = new ArrayList<>(TestWorld.open());
+      List<Step> steps = new ArrayList<>(TestWorld.open(acts.contains(Act.NEW_LAND)));
       Stage stage = new Stage();
+      // A fresh world would otherwise wait on its loading screen for land that the test then turns off.
+      if (acts.contains(Act.NEW_LAND)) {
+         steps.add(0, Step.run(() -> stage.land(false, stage.range())));
+      }
       steps.add(Director.act());
       steps.add(Step.run(() -> {
          stage.set();
@@ -197,7 +222,7 @@ public enum Act {
    }
 
    public static void visit(TestScene scene) {
-      List<Step> steps = new ArrayList<>(TestWorld.open());
+      List<Step> steps = new ArrayList<>(TestWorld.open(false));
       steps.addAll(TestWorld.visit(scene));
       Director.play(steps, null);
    }
@@ -207,6 +232,11 @@ public enum Act {
    }
 
    Step measured(String name, double length, DoubleConsumer path) {
+      return this.measured(name, length, path, () -> null);
+   }
+
+   /** Like above, for a test that has more to tell than frame times. It is asked once, when the time is over. */
+   Step measured(String name, double length, DoubleConsumer path, Supplier<Director.Extra> extra) {
       int[] mark = new int[]{-1};
       return seconds -> {
          mark[0] = mark[0] < 0 ? Director.begin() : mark[0];
@@ -215,7 +245,7 @@ public enum Act {
             return false;
          }
 
-         Director.note(I18n.get(name), Meter.since(mark[0]));
+         Director.note(I18n.get(name), Meter.since(mark[0]), extra.get());
          return true;
       };
    }
