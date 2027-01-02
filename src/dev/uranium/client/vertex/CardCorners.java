@@ -239,6 +239,18 @@ public final class CardCorners {
       return current;
    }
 
+   /** Behind the loading screen: making the program and the boxes for the check takes more than 20 ms, which the first mob in view would have to wait for. */
+   public static void prepare() {
+      try {
+         if (!resting) {
+            get();
+         }
+      } catch (RuntimeException e) {
+         broken = true;
+         Uranium.LOGGER.error("The graphics card can't work out the corners of mobs, the processor goes on with it", e);
+      }
+   }
+
    /**
     * Takes over all boxes the card can do and sets their targets to 0. Null: it takes none, and nothing has changed.
     *

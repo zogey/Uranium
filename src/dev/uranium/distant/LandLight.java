@@ -14,8 +14,8 @@ public final class LandLight {
    static final int DEEP = 0;
    /** From here on the face of a block is almost as bright as it can be. */
    private static final int STRONG = 12;
-   private static final int[] SKY = new int[]{15, 14, 13, 12, 11, 10, 9, 8, 0, 15, 0, 15, 15, 15, 15, 15, 15, 15, 15, 15, 12, 12, 11, 10, 9, 9, 9, 8, 0, 0, 0, 0};
-   private static final int[] BLOCK = new int[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 3, 5, 6, 7, 8, 9, 10, 11, 12, 4, 7, 13, 11, 3, 6, 10, 9, 2, 5, 8, 13};
+   private static final int[] SKY = new int[]{15, 14, 13, 12, 11, 10, 9, 8, 0, 15, 0, 15, 15, 6, 15, 15, 15, 4, 15, 15, 12, 12, 11, 10, 9, 9, 9, 2, 0, 0, 0, 0};
+   private static final int[] BLOCK = new int[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 3, 5, 0, 7, 8, 9, 0, 11, 12, 4, 7, 13, 11, 3, 6, 10, 0, 2, 5, 8, 13};
    private static final byte[] NEAREST = new byte[256];
    static final int GLOWS = 9;
 

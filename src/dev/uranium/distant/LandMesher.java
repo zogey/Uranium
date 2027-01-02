@@ -1062,17 +1062,18 @@ public final class LandMesher {
       }
 
       int top = hollows.surface(here) + 1;
+      int gap = Gaps.roofBelow(tile.gaps, here, hollows.ground[here]);
       int blockX = tile.blockX(x);
       int blockZ = tile.blockZ(z);
       if (hollows.isWet(here)) {
          int depth = hollows.water[here] - hollows.ground[here];
          int color = colors.below(colors.top(block, tile.biome[here], blockX, blockZ), depth);
          if (isClear && Beds.isSeaBelow(hollows, here)) {
-            seams.below(top - depth, top - depth - SEAM, depth >= LandBlocks.DARK_FROM ? BlockMesher.DARK_GROUND : color, false, false);
+            seams.below(top - depth, Math.max(gap, top - depth - SEAM), depth >= LandBlocks.DARK_FROM ? BlockMesher.DARK_GROUND : color, false, false);
             return;
          }
 
-         seams.below(top, top - depth - SEAM, color, hollows.wet[here].getBlock() instanceof LiquidBlock, false);
+         seams.below(top, Math.max(gap, top - depth - SEAM), color, hollows.wet[here].getBlock() instanceof LiquidBlock, false);
       } else {
          int from = end <= LandTile.NONE + 1 ? top : Math.min(top, end);
          BlockState deep = earth(block);
@@ -1083,7 +1084,7 @@ public final class LandMesher {
             color = colors.below(color, Math.clamp(isBelow ? hollows.water[next] - hollows.ground[next] : tile.water[next] - tile.ground[next], 1, DEEPEST));
          }
 
-         seams.below(from, from - SEAM, color, false, !isShore && glows(deep));
+         seams.below(from, Math.max(gap, from - SEAM), color, false, !isShore && glows(deep));
       }
    }
 

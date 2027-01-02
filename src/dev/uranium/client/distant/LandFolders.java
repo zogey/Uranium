@@ -1,7 +1,9 @@
 package dev.uranium.client.distant;
 
 import dev.uranium.Uranium;
+import dev.uranium.distant.StoredLand;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,6 +65,21 @@ final class LandFolders {
       }
 
       return deleted;
+   }
+
+   /** Made land of all worlds. What was seen lies beside it and stays. */
+   static void deleteMade(Path gameDirectory) {
+      Path worlds = gameDirectory.resolve(LAND_DIR).resolve("world");
+      if (!Files.isDirectory(worlds)) {
+         return;
+      }
+
+      // <world>/<dimension>/made
+      try (Stream<Path> all = Files.find(worlds, 3, (path, is) -> is.isDirectory() && path.getNameCount() == worlds.getNameCount() + 3 && path.endsWith(StoredLand.FOLDER))) {
+         all.toList().forEach(LandFolders::deleteTree);
+      } catch (IOException | UncheckedIOException e) {
+         Uranium.LOGGER.warn("Could not delete stored distant land under {}: {}", worlds, e.toString());
+      }
    }
 
    static boolean matchesWorldFolder(String folderName, String prefix) {

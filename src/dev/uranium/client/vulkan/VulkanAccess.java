@@ -233,7 +233,7 @@ public final class VulkanAccess {
       encoder.execute(cmd);
    }
 
-   /** For looking for the fault of the stopped Radeon cards: "full" makes each of our barriers wait for everything and make everything visible. */
+   /** For looking for the fault of the old Radeons, see DistantGpuCuller.stopsTheCard: "full" makes each of our barriers wait for everything and make everything visible. */
    public static final boolean FULL_BARRIERS = "full".equals(System.getProperty("uranium.vulkan.barriers"));
    /** For the same: false draws each list of commands with its full room, without a count made by the card. */
    public static final boolean DRAW_COUNT = !"false".equals(System.getProperty("uranium.vulkan.count"));

@@ -104,24 +104,32 @@ final class BlockMesher {
       return this.tile.wet[i] != null && this.tile.wet[i].getBlock() instanceof LiquidBlock;
    }
 
+   private Gaps.@Nullable Gap gap(int i, int y) {
+      return this.tile.gaps == null ? null : this.tile.gaps.above(i, y, this.tile.hollows);
+   }
+
    private boolean isBelow(int i, int y) {
-      return this.tile.hollows != null && this.tile.hollows.has(i) && y < this.tile.hollows.roof[i];
+      return this.tile.hollows != null && this.tile.hollows.has(i) && y < this.tile.hollows.roof[i] || this.gap(i, y) != null;
    }
 
    private int groundAt(int i, int y) {
-      return this.isBelow(i, y) ? this.tile.hollows.ground[i] : this.tile.ground[i];
+      Gaps.Gap gap = this.gap(i, y);
+      return gap != null ? gap.ground() : this.isBelow(i, y) ? this.tile.hollows.ground[i] : this.tile.ground[i];
    }
 
    private int waterAt(int i, int y) {
-      return this.isBelow(i, y) ? this.tile.hollows.water[i] : this.tile.water[i];
+      Gaps.Gap gap = this.gap(i, y);
+      return gap != null ? gap.water() : this.isBelow(i, y) ? this.tile.hollows.water[i] : this.tile.water[i];
    }
 
    private @Nullable BlockState topAt(int i, int y) {
-      return this.isBelow(i, y) ? this.tile.hollows.top[i] : this.tile.top[i];
+      Gaps.Gap gap = this.gap(i, y);
+      return gap != null ? gap.top() : this.isBelow(i, y) ? this.tile.hollows.top[i] : this.tile.top[i];
    }
 
    private @Nullable BlockState wetAt(int i, int y) {
-      return this.isBelow(i, y) ? this.tile.hollows.wet[i] : this.tile.wet[i];
+      Gaps.Gap gap = this.gap(i, y);
+      return gap != null ? gap.wet() : this.isBelow(i, y) ? this.tile.hollows.wet[i] : this.tile.wet[i];
    }
 
    private boolean isWaterTop(int i, int column, int y) {
@@ -140,7 +148,7 @@ final class BlockMesher {
             return known;
          }
 
-         BlockState block = below <= 0 ? top : (below >= 4 ? tile.deep[i] : (soil == null ? top : soil));
+         BlockState block = below <= 0 ? top : (below >= 4 && this.gap(i, y) == null ? tile.deep[i] : (soil == null ? top : soil));
          return block == null ? Blocks.STONE.defaultBlockState() : block;
       }
 
@@ -614,6 +622,8 @@ final class BlockMesher {
       BlockState block = tile.top[here];
       // Below what hangs in the air there is nothing that a seam could belong to.
       int end = tile.hollows != null && tile.hollows.has(here) ? tile.hollows.roof[here] : Integer.MIN_VALUE;
+      // shortcut: the grounds of further gaps only get the dark seam of deepSeams, not the bright one of the largest. Add it if somebody sees that
+      int gap = Gaps.roofBelow(tile.gaps, here, tile.ground[here]);
       if (tile.ground[here] != -32768 && block != null) {
          int blockX = tile.blockX(x);
          int blockZ = tile.blockZ(z);
@@ -622,9 +632,9 @@ final class BlockMesher {
             boolean clear = this.blocks.isClear(this.blocks.index(x, z), tile.water[here]);
             int color = this.colors.below(this.colors.top(block, tile.biome[here], blockX, blockZ), depth);
             if (clear) {
-               seams.begin(x, z, tile.ground[here] + 1, Math.max(end, foot(tile.ground[here] + 1 - 8)), color, false, false);
+               seams.begin(x, z, tile.ground[here] + 1, Math.max(Math.max(end, gap), foot(tile.ground[here] + 1 - 8)), color, false, false);
             } else {
-               seams.begin(x, z, top, Math.max(end, foot(top - depth - 8)), color, this.isLiquid(here), false);
+               seams.begin(x, z, top, Math.max(Math.max(end, gap), foot(top - depth - 8)), color, this.isLiquid(here), false);
             }
          } else {
             int beside = Math.max(tile.ground[next], tile.water[next]);
@@ -635,7 +645,7 @@ final class BlockMesher {
             BlockState deep = LandMesher.earth(this.ground(x, z, here, this.blocks.index(x, z), ground - 5));
             int color = this.colors.side(deep, tile.biome[here], blockX, blockZ, direction);
             boolean isShore = tile.isSea(next);
-            seams.begin(x, z, from, Math.max(end, foot(from - 8)), isShore ? this.sunken(color, tile.water[next] - tile.ground[next]) : color, false, !isShore && LandMesher.glows(deep));
+            seams.begin(x, z, from, Math.max(Math.max(end, gap), foot(from - 8)), isShore ? this.sunken(color, tile.water[next] - tile.ground[next]) : color, false, !isShore && LandMesher.glows(deep));
          }
 
          if (end != Integer.MIN_VALUE) {
@@ -687,7 +697,10 @@ final class BlockMesher {
                }
 
                // As in the open sea it begins at the bed and not at the surface.
-               int first = isSea && next <= this.tile.hollows.water[i] ? Math.min(next, this.tile.hollows.ground[i]) : next;
+               Gaps.Gap gap = this.gap(i, next);
+               boolean isGapSea = gap != null && next <= gap.water() && gap.wet() != null && gap.wet().is(Blocks.WATER);
+               int first = isGapSea ? Math.min(next, gap.ground())
+                  : isSea && gap == null && next <= this.tile.hollows.water[i] ? Math.min(next, this.tile.hollows.ground[i]) : next;
                seams.deep(first + 1, end + 1);
                top = end + 1;
             }

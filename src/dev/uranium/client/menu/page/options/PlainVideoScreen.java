@@ -40,7 +40,7 @@ public final class PlainVideoScreen extends PreviewedScreen {
       OptionInstance<Boolean> fullbright = toggle("uranium.video.fullbright", Fullbright.isOn(), Fullbright::turn);
       Button land = Button.builder(Component.translatable("uranium.quality.land"), button -> this.open(new PlainLandScreen(this, this.options))).build();
       if (!DistantLand.isAvailable()) {
-         land.setTooltip(Tooltip.create(Component.literal(Optimizations.whyOff("distant.land"))));
+         land.setTooltip(Tooltip.create(Component.literal(DistantSettings.whyMissing())));
       }
 
       Button sky = Button.builder(Component.translatable("uranium.quality.sky.button"), button -> this.open(new PlainSkyScreen(this, this.options))).build();

@@ -15,6 +15,7 @@ import dev.uranium.distant.Tufts;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -332,7 +333,7 @@ final class BlockPalette {
    private BlockPalette.@Nullable Paint paint(BlockState state, Direction side, int look, boolean always) {
       BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
       ChangedModels.Faces changed = ChangedModels.ask(model, state, side);
-      List<List<BakedQuad>> parts = changed == null ? parts(model, side) : List.of(changed.quads());
+      List<List<BakedQuad>> parts = sides(state, changed == null ? parts(model, side) : List.of(changed.quads()), side);
       List<LandPaints.Layer> layers = new ArrayList<>();
       float[] plain = new float[3];
       float[] tinted = new float[3];
@@ -453,6 +454,45 @@ final class BlockPalette {
       float u = Math.abs(UVPair.unpackU(quad.packedUV(1)) - UVPair.unpackU(quad.packedUV(0))) / (sprite.getU1() - sprite.getU0());
       float v = Math.abs(UVPair.unpackV(quad.packedUV(1)) - UVPair.unpackV(quad.packedUV(0))) / (sprite.getV1() - sprite.getV0());
       return x > z != u > v;
+   }
+
+   /**
+    * Resource packs put more into a whole block than its faces: leaves get planes that lean out of them, grass gets sides that hang over. Far land draws the cube, with two pictures
+    * on a side at most, so of these only the faces of the cube count. Without this such a side had no picture at all, only a color. What the game itself has isn't touched.
+    */
+   private static List<List<BakedQuad>> sides(BlockState state, List<List<BakedQuad>> parts, Direction side) {
+      List<BakedQuad> all = parts.stream().flatMap(List::stream).toList();
+      if (all.size() < 2 || !state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) {
+         return parts;
+      }
+
+      List<BakedQuad> flat = all.stream().filter(quad -> isFlat(quad, side)).toList();
+      if (flat.isEmpty()) {
+         return List.of(List.of(all.stream().max(Comparator.comparingDouble(quad -> area(quad, side))).get()));
+      }
+
+      List<BakedQuad> whole = flat.stream().filter(quad -> area(quad, side) > 0.99F).toList();
+      boolean isLeaves = state.is(BlockTags.LEAVES);
+      // Something small behind a whole face belongs to the picture, as in a beacon. Mangrove roots have four whole faces on a side in the game itself and keep their color.
+      if (flat.size() <= 2 || whole.isEmpty() || !isLeaves && (whole.size() < flat.size() || state.is(Blocks.MANGROVE_ROOTS))) {
+         return flat.size() == all.size() ? parts : List.of(flat);
+      }
+
+      // Leaves have one picture. Others can have a second one with a tint on top of the first, as the side of grass.
+      return List.of(whole.subList(0, isLeaves ? 1 : 2));
+   }
+
+   /** Whether it lies in the plane of this side and doesn't lean. */
+   private static boolean isFlat(BakedQuad quad, Direction side) {
+      int axis = side.getAxis().ordinal();
+
+      for (int i = 1; i < 4; i++) {
+         if (Math.abs(quad.position(i).get(axis) - quad.position(0).get(axis)) > 0.01F) {
+            return false;
+         }
+      }
+
+      return true;
    }
 
    private static List<List<BakedQuad>> parts(BlockStateModel model, Direction side) {

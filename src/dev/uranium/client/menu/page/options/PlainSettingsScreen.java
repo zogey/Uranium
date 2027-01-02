@@ -210,7 +210,7 @@ abstract class PlainSettingsScreen extends PreviewedScreen {
    }
 
    static String whyLandIsMissing() {
-      return DistantLand.isAvailable() ? "" : Optimizations.whyOff("distant.land");
+      return DistantSettings.whyMissing();
    }
 
    /** Why nothing about distant land can be changed now, or nothing. */

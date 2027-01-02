@@ -5,6 +5,7 @@ import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryType;
 import java.lang.management.MemoryUsage;
 import java.util.List;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * How full Java's memory really is. Until Java clears it, garbage counts as used, and ZGC may let it pile up to the limit. Far land must not wait for that:
@@ -17,6 +18,11 @@ final class LandHeap {
    private static final int NOT_FULL = 81;
    private static final long LOOK_NANOS = 250000000L;
    private static final List<MemoryPoolMXBean> POOLS = ManagementFactory.getMemoryPoolMXBeans().stream().filter(pool -> pool.getType() == MemoryType.HEAP).toList();
+   /** Percent of the memory. ZGC clears while the game goes on, but if the last of it runs out first, every thread stands still, up to 160 ms in a frame. */
+   private static final int ALMOST_OUT = 88;
+   private static final long WAIT_NANOS = 10000000L;
+   private static final int MOST_WAITS = 30;
+   private static final boolean CLEARS_BESIDE = ManagementFactory.getGarbageCollectorMXBeans().stream().anyMatch(collector -> collector.getName().startsWith("ZGC"));
    private static long lookedAt;
    private static long kept = -1L;
 
@@ -50,6 +56,21 @@ final class LandHeap {
       }
 
       return kept;
+   }
+
+   /** Before a thread of far land begins something new, which asks for more memory than all others: a short rest while the memory is full of garbage. Never long, if it isn't garbage. */
+   static void letClear() {
+      for (int i = 0; CLEARS_BESIDE && i < MOST_WAITS && isAlmostOut(Runtime.getRuntime(), kept()); i++) {
+         LockSupport.parkNanos(WAIT_NANOS);
+      }
+   }
+
+   private static boolean isAlmostOut(Runtime runtime, long kept) {
+      return isAlmostOut(runtime.totalMemory() - runtime.freeMemory(), kept, runtime.maxMemory());
+   }
+
+   static boolean isAlmostOut(long used, long kept, long max) {
+      return used >= max / 100L * ALMOST_OUT && kept < max / 100L * REALLY_FULL;
    }
 
    static String report() {

@@ -35,6 +35,7 @@ import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.GenerationStep.Decoration;
 import net.minecraft.world.level.levelgen.feature.AbstractHugeMushroomFeature;
 import net.minecraft.world.level.levelgen.feature.BambooFeature;
@@ -1012,7 +1013,8 @@ public final class LandPlants {
    }
 
    private void growChunk(PlantWorld world, int chunkX, int chunkZ, LandPlants.Plant[] kinds, Map<Biome, BitSet> byBiome) {
-      WorldgenRandom random = world.growRandom;
+      // A new one for each chunk, as in the game: it keeps half a pair of Gaussian numbers when it gets a new seed.
+      WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(0L));
       BitSet here = world.growHere;
       int size = world.size();
       here.clear();

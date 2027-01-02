@@ -67,9 +67,6 @@ final class LandPiece {
    boolean shaded;
    int used;
    boolean gone;
-   /** What the card said last, and in which frame it was asked, see HiddenLand. */
-   boolean hidden;
-   int checkedAt;
    @Nullable LandPiece next;
 
    LandPiece(long key, LandQuads shape, int first, long version, boolean quick, boolean byCard) {

@@ -61,6 +61,10 @@ final class LandBlocks {
    final short[] trunkBottom;
    private final short[] hollowFrom;
    private final short[] hollowTo;
+   /** Light reaches these as well, see Gaps. */
+   private final Gaps.Gap @Nullable [][] gaps;
+   /** Light from RoofLight: column, lowest and highest place, light. */
+   private final IntArrayList weak = new IntArrayList();
    private int level;
    /** Vines and the like: 5 bits x, 5 bits z, 14 how high above the bottom of the world, 8 which block. */
    int[] hanging = new int[64];
@@ -99,6 +103,7 @@ final class LandBlocks {
       this.trunkBottom = new short[columns];
       this.hollowFrom = new short[columns];
       this.hollowTo = new short[columns];
+      this.gaps = new Gaps.Gap[columns][];
    }
 
    static int margin(int level) {
@@ -117,6 +122,8 @@ final class LandBlocks {
       Arrays.fill(this.trunk, 0, columns, null);
       Arrays.fill(this.hollowFrom, 0, columns, (short)0);
       Arrays.fill(this.hollowTo, 0, columns, (short)-1);
+      Arrays.fill(this.gaps, 0, columns, null);
+      this.weak.clear();
       this.kindCount = 1;
       this.hangingCount = 0;
       this.far.clear();
@@ -622,9 +629,40 @@ final class LandBlocks {
          }
       }
 
+      for (int i = 0; i < this.weak.size(); i += 4) {
+         this.lightWeakly(this.weak.getInt(i), this.weak.getInt(i + 1), this.weak.getInt(i + 2), this.weak.getInt(i + 3));
+      }
+
       for (int column = 0; column < columns; column++) {
          if (this.hollowFrom[column] <= this.hollowTo[column]) {
             this.fill(this.lit, column, this.hollowFrom[column], this.hollowTo[column], true);
+         }
+
+         for (int k = 0; this.gaps[column] != null && k < this.gaps[column].length; k++) {
+            Gaps.Gap gap = this.gaps[column][k];
+            this.fill(this.lit, column, Math.max(this.minY, gap.surface() + 1), gap.roof() - 1, true);
+         }
+      }
+   }
+
+   /** From the sky further away than REACH, for the air between these heights that has none yet. */
+   void weakLight(int column, int from, int to, int light) {
+      this.weak.add(column);
+      this.weak.add(from);
+      this.weak.add(to);
+      this.weak.add(light);
+   }
+
+   private void lightWeakly(int column, int from, int to, int light) {
+      int first = Math.max(0, from - this.minY);
+      int last = Math.min(this.words * 64 - 1, to - this.minY);
+
+      for (int word = first >> 6; word <= last >> 6 && first <= last; word++) {
+         int i = column * this.words + word;
+         long dark = ~(this.solid[i] | this.water[i] | this.reached[i]) & (word == first >> 6 ? -1L << first : -1L) & (word == last >> 6 ? -1L >>> 63 - (last & 63) : -1L);
+
+         for (int bit = 0; bit < BITS; bit++) {
+            this.sky[bit][i] |= (light >> bit & 1) == 0 ? 0L : dark;
          }
       }
    }
@@ -934,8 +972,21 @@ final class LandBlocks {
          }
       }
 
+      this.digGaps(column, seen.gaps, i);
       if (seen.water[i] > seen.ground[i]) {
          this.fill(this.water, column, Math.max(this.minY, seen.ground[i] + 1), seen.water[i], true);
+      }
+   }
+
+   private void digGaps(int column, @Nullable Gaps gaps, int i) {
+      Gaps.Gap[] all = gaps == null ? null : gaps.column(i);
+
+      for (int k = 0; all != null && k < all.length; k++) {
+         int from = Math.max(this.minY, all[k].ground() + 1);
+         this.fill(this.solid, column, from, all[k].roof() - 1, false);
+         if (all[k].water() > all[k].ground()) {
+            this.fill(this.water, column, from, all[k].water(), true);
+         }
       }
    }
 
@@ -973,6 +1024,8 @@ final class LandBlocks {
          this.flood(column, tile.water[i]);
       }
 
+      this.digGaps(column, tile.gaps, i);
+      this.gaps[column] = tile.gaps == null ? null : tile.gaps.column(i);
       if (tile.isOpen && (tile.islands == null || !tile.islands.has(i))) {
          tile.islands().guess(i, ground, hollows, i);
       }

@@ -45,7 +45,7 @@ final class LandDraws implements AutoCloseable {
 		return this.quads;
 	}
 
-	/** Vulkan and OpenGL want the same numbers in a different order. A graphics card that knows neither gets them one by one. */
+	/** Graphics cards want the same numbers in a different order. One that knows neither gets them one by one. */
 	void draw(RenderPass pass) {
 		DeviceInfo device = RenderSystem.getDevice().getDeviceInfo();
 		DeviceFeatures features = device.features();

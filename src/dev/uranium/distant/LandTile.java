@@ -26,10 +26,10 @@ public final class LandTile {
    final short[] ground = new short[1156];
    final short[] water = new short[1156];
    final @Nullable BlockState[] top = new BlockState[1156];
-   final @Nullable BlockState[] deep = new BlockState[1156];
+   final @Nullable BlockState[] deep;
    final int[] below = new int[1156];
-   final boolean[] snow = new boolean[1156];
-   final @Nullable BlockState[] wet = new BlockState[1156];
+   final boolean[] snow;
+   final @Nullable BlockState[] wet;
    final @Nullable Holder<Biome>[] biome = new Holder[1156];
    /** Its ground is for lists of fixed trees, which look into it: also what is below the top block. */
    public boolean isForTrees;
@@ -49,15 +49,15 @@ public final class LandTile {
    int layerRow(int column) {
       return this.layerRows == null ? column : this.layerRows[column];
    }
-   final short[] crown = new short[1156];
-   final short[] under = new short[1156];
-   final @Nullable BlockState[] leaves = new BlockState[1156];
-   final float[] cover = new float[1156];
-   final @Nullable BlockState[] trunk = new BlockState[1156];
+   final short[] crown;
+   final short[] under;
+   final @Nullable BlockState[] leaves;
+   final float[] cover;
+   final @Nullable BlockState[] trunk;
    /** Of explored land: the lowest block of a trunk that ends above the ground, or NONE, see Surface. */
    private short @Nullable [] trunkEnd;
    private long @Nullable [] crownAir;
-   final boolean[] snowyCrown = new boolean[1156];
+   final boolean[] snowyCrown;
    @Nullable LandBlocks blocks;
    /** Nobody draws this one. Its ground is only for trees, so every second column may take the soil and biome of the one beside it. */
    boolean isRough;
@@ -123,8 +123,8 @@ public final class LandTile {
    public boolean byCard;
    /** The block that LandSource.mend put where an error had left none. */
    public @Nullable BlockState mended;
-   final boolean[] simple = new boolean[1156];
-   final boolean[] seen = new boolean[1156];
+   final boolean[] simple;
+   final boolean[] seen;
    /** Whether it is made with Calm Colors. Asked once, because the player can switch while a tile is being made. */
    public final boolean calm = CalmColors.isOn();
    /** The same for Blended Colors, see BlendedColors.now. */
@@ -138,6 +138,7 @@ public final class LandTile {
    /** Only with Calm Colors. */
    @Nullable Canopy @Nullable [] canopy;
    @Nullable Hollows hollows;
+   @Nullable Gaps gaps;
    /** Only in worlds without a floor: where the ground of each column ends, and what lies below that. */
    @Nullable Islands islands;
    /** The seed's world has no floor. */
@@ -279,6 +280,27 @@ public final class LandTile {
     */
    boolean isKnownDown(int i) {
       return this.visited && this.footing != null && this.footing.has(i) && (this.middle != null && this.middle.has(i) || Middle.on && Shapes.isVisited(this.top[i]));
+   }
+
+   Gaps gaps() {
+      if (this.gaps == null) {
+         this.gaps = new Gaps(1156);
+      }
+
+      return this.gaps;
+   }
+
+   /** Whether a column of its own has more than one stretch of air. Only blocks can show that. */
+   public boolean hasGaps() {
+      for (int x = 0; this.gaps != null && x < 32; x++) {
+         for (int z = 0; z < 32; z++) {
+            if (this.gaps.has(index(x, z))) {
+               return true;
+            }
+         }
+      }
+
+      return false;
    }
 
    Hollows hollows() {
@@ -524,7 +546,7 @@ public final class LandTile {
     * the highest block of an explored column has its shape.
     */
    public boolean needsBlocks() {
-      return this.lit && this.level < 2 && this.lamps != null || this.hasVisitedShapes();
+      return this.lit && this.level < 2 && this.lamps != null || this.hasGaps() || this.hasVisitedShapes();
    }
 
    /**
@@ -557,6 +579,36 @@ public final class LandTile {
    }
 
    public LandTile(int level, int tileX, int tileZ, boolean quick) {
+      this(level, tileX, tileZ, quick, false);
+   }
+
+   /** Only the ground that trees grow on, see Floors. Dozens are made for one list, so all share what stays empty. Nobody may write into that. */
+   static LandTile floor(int level, int tileX, int tileZ) {
+      return new LandTile(level, tileX, tileZ, false, true);
+   }
+
+   private static final BlockState[] NO_BLOCKS = new BlockState[1156];
+   private static final short[] NO_HEIGHTS = new short[1156];
+   private static final short[] NO_CROWNS = new short[1156];
+   private static final float[] NO_COVER = new float[1156];
+   private static final boolean[] NOWHERE = new boolean[1156];
+
+   static {
+      Arrays.fill(NO_CROWNS, (short)-32768);
+   }
+
+   private LandTile(int level, int tileX, int tileZ, boolean quick, boolean isFloor) {
+      this.deep = isFloor ? NO_BLOCKS : new BlockState[1156];
+      this.wet = isFloor ? NO_BLOCKS : new BlockState[1156];
+      this.leaves = isFloor ? NO_BLOCKS : new BlockState[1156];
+      this.trunk = isFloor ? NO_BLOCKS : new BlockState[1156];
+      this.crown = isFloor ? NO_CROWNS : NO_CROWNS.clone();
+      this.under = isFloor ? NO_HEIGHTS : new short[1156];
+      this.cover = isFloor ? NO_COVER : new float[1156];
+      this.snow = isFloor ? NOWHERE : new boolean[1156];
+      this.snowyCrown = isFloor ? NOWHERE : new boolean[1156];
+      this.simple = isFloor ? NOWHERE : new boolean[1156];
+      this.seen = isFloor ? NOWHERE : new boolean[1156];
       this.quick = quick && level <= 2;
       this.level = level;
       this.blend = BlendedColors.now(level);
@@ -567,7 +619,6 @@ public final class LandTile {
       this.visited = Shapes.VISITED && level == 0 && Shapes.isClose(this.x, this.z, 1.0);
       Arrays.fill(this.ground, (short)-32768);
       Arrays.fill(this.water, (short)-32768);
-      Arrays.fill(this.crown, (short)-32768);
    }
 
    public boolean hasTrees() {

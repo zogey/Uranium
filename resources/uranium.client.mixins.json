@@ -70,6 +70,7 @@
 		"distant.land.MinecraftMixin",
 		"distant.land.MinecraftServerMixin",
 		"distant.land.OptionsMixin",
+		"entities.card_corners.MinecraftMixin",
 		"entities.card_corners.StagedVertexBufferMixin",
 		"entities.items.BufferBuilderMixin",
 		"entities.items.ItemFeatureRendererMixin",

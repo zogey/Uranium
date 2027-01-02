@@ -1,12 +1,17 @@
 package dev.uranium.distant;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap.Types;
 import org.jspecify.annotations.Nullable;
@@ -27,6 +32,8 @@ final class SurfaceReader {
    private int footTop;
    private int footEnd;
    private final Surface out = new Surface(16);
+   /** All stretches of air that hollow has come across in this column. */
+   private final List<Gaps.Gap> found = new ArrayList<>();
 
    private SurfaceReader(ChunkAccess chunk, int sea, boolean chorus) {
       this.chunk = chunk;
@@ -50,6 +57,12 @@ final class SurfaceReader {
 
       if (Islands.on && reader.isOpenBelow()) {
          reader.islands();
+         // Islands has all of them.
+         reader.out.gaps = null;
+      }
+
+      if (reader.out.gaps != null) {
+         reader.out.gaps.shorten();
       }
 
       reader.out.lamps = Lamps.of(chunk, reader.out);
@@ -149,6 +162,7 @@ final class SurfaceReader {
       int highest = this.chunk.getHeight(Types.WORLD_SURFACE, x, z);
       boolean snow = false;
       boolean snowyCrown = false;
+      this.found.clear();
       // Water or ice may have air below it, like a waterfall or a bridge of ice: where it ends, and the next water or ice below that.
       int end = LandTile.NONE;
       int lower = LandTile.NONE;
@@ -210,6 +224,8 @@ final class SurfaceReader {
 
                   if (gap > 0 && (out.hollows == null || !out.hollows.has(i) || out.hollows.roof[i] - 1 - Math.max(out.hollows.surface(i), bottom - 1) <= gap)) {
                      this.bridge(i, end, y, block, lower, lowerWet);
+                     // shortcut: a column below water or ice in the air keeps one stretch.
+                     this.found.clear();
                   } else {
                      this.footing(i, x, y, z, block);
                   }
@@ -245,6 +261,10 @@ final class SurfaceReader {
 
       if (out.ground[i] > this.sea + 4 && (out.hollows == null || !out.hollows.has(i))) {
          this.hollow(i, x, z);
+      }
+
+      if (!this.found.isEmpty()) {
+         this.further(i, x, z);
       }
 
       out.biome[i] = this.chunk.getBiome(x, Math.max(surface, bottom), z);
@@ -324,6 +344,38 @@ final class SurfaceReader {
       return block != null && (block.is(Blocks.ICE) || block.is(Blocks.FROSTED_ICE));
    }
 
+   /** What hollow has found besides the stretch it chose, as far as the sky shines into it. */
+   private void further(int i, int x, int z) {
+      Hollows hollows = this.out.hollows;
+      int chosen = hollows != null && hollows.has(i) ? hollows.roof[i] : LandTile.NONE;
+      this.found.removeIf(gap -> gap.roof() == chosen || !this.isLit(x, z, gap));
+      if (!this.found.isEmpty()) {
+         this.out.gaps().set(i, Gaps.array(this.found));
+      }
+   }
+
+   private boolean isLit(int x, int z, Gaps.Gap gap) {
+      if (!(this.chunk instanceof LevelChunk real)) {
+         return true;
+      }
+
+      BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos(this.chunk.getPos().getMinBlockX() + x, 0, this.chunk.getPos().getMinBlockZ() + z);
+
+      for (int y = gap.roof() - 1; y > Math.max(gap.surface(), this.chunk.getMinY() - 1); y--) {
+         if (real.getLevel().getBrightness(LightLayer.SKY, at.setY(y)) > 0) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private void find(int roof, int ground, @Nullable BlockState top, int water, @Nullable BlockState wet) {
+      if (Gaps.on && roof - 1 - Math.max(ground, water) > 0) {
+         this.found.add(new Gaps.Gap((short)roof, (short)ground, (short)water, top, wet));
+      }
+   }
+
    private void hollow(int i, int x, int z) {
       int bottom = this.chunk.getMinY();
       int most = 3;
@@ -361,6 +413,7 @@ final class SurfaceReader {
          BlockState block = section.getBlockState(x, y & 15, z);
          if (isIce(wet) && block.isAir()) {
             // The floor of a cave in a floating island, not the surface of water: the air goes on below it.
+            this.find(air + 1, water, wet, -32768, null);
             if (air - water > most) {
                most = air - water;
                this.add(i, air + 1, water, wet, -32768, null);
@@ -383,6 +436,7 @@ final class SurfaceReader {
             }
 
             if (solid) {
+               this.find(air + 1, y, block, water, wet);
                int height = air - Math.max(Math.max(y, water), this.sea - 1);
                if (height > most) {
                   most = height;
@@ -397,6 +451,7 @@ final class SurfaceReader {
       }
 
       if (air != -32768) {
+         this.find(air + 1, -32768, null, water, wet);
          this.add(i, air + 1, -32768, null, water, wet);
       }
    }
@@ -495,8 +550,9 @@ final class SurfaceReader {
       return block.is(Blocks.COBBLESTONE) || block.is(Blocks.MOSSY_COBBLESTONE);
    }
 
+   /** Powder snow too: one sinks into it, but it looks like any other ground. */
    static boolean isGround(BlockState block) {
-      return Types.OCEAN_FLOOR.isOpaque().test(block) && !isUnseen(block);
+      return (Types.OCEAN_FLOOR.isOpaque().test(block) || block.is(Blocks.POWDER_SNOW)) && !isUnseen(block);
    }
 
    /** Barriers, and what mods make like them. Moving pistons and the End portal have no model either, but a picture of their own. */

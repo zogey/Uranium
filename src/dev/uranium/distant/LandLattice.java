@@ -119,6 +119,61 @@ final class LandLattice {
       return column * this.layers + layer;
    }
 
+   /**
+    * The height between these two that at least half of 64 blocks in this square reach. The game asks its formula only every few blocks and draws lines between, and so does this: the
+    * formula itself has other values there.
+    */
+   int half(int blockX, int blockZ, int step, int lowest, int highest) {
+      int parts = Math.clamp(step / this.wide, 1, 8);
+      int side = parts + 1;
+      DensityVolume columns = new DensityVolume(side, 1, side, blockX, 0, blockZ, step / parts, 1, step / parts);
+      SamplerContext context = SamplerContext.builder().enableCaches().build();
+      this.formula.prepare(context, columns);
+      int first = Math.floorDiv(lowest - this.minY, this.tall);
+      int samples = Math.floorDiv(highest - this.minY, this.tall) + 2 - first;
+      float[] density = new float[side * side * samples];
+
+      for (int i = 0; i < side * side; i++) {
+         this.formula.goTo(i);
+
+         for (int k = 0; k < samples; k++) {
+            density[i * samples + k] = this.rock.sampleValue(context, columns.blockX(i / side), this.minY + (first + k) * this.tall, columns.blockZ(i % side));
+         }
+      }
+
+      int[] tops = new int[64];
+
+      for (int i = 0; i < tops.length; i++) {
+         float x = i / 8 * parts / 8.0F;
+         float z = i % 8 * parts / 8.0F;
+         int corner = ((int)x * side + (int)z) * samples;
+         x -= (int)x;
+         z -= (int)z;
+         int y = highest;
+
+         for (; y > lowest; y--) {
+            int up = y - this.minY - first * this.tall;
+            int k = up / this.tall;
+            float part = (float)(up % this.tall) / this.tall;
+            float value = 0.0F;
+
+            for (int c = 0; c < 4; c++) {
+               int at = corner + (c / 2 * side + c % 2) * samples + k;
+               value += (c / 2 == 0 ? 1.0F - x : x) * (c % 2 == 0 ? 1.0F - z : z) * (density[at] + (density[at + 1] - density[at]) * part);
+            }
+
+            if (value > 0.0F) {
+               break;
+            }
+         }
+
+         tops[i] = y;
+      }
+
+      Arrays.sort(tops);
+      return tops[tops.length / 2];
+   }
+
    void fill(SamplerContext context, DensitySampler guess, LandTile tile, LandBlocks blocks, LandLattice.@Nullable Beard beard) {
       this.open = tile.isOpen;
       if (!this.ground.known) {

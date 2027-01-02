@@ -88,6 +88,9 @@ public final class Turns {
    static {
       SWITCHES.put("distant.dense_list", DistantLand::useDenseList);
       SWITCHES.put("distant.hangings", DistantLand::showHangings);
+      SWITCHES.put("distant.hide_edge", DistantLand::hideEdge);
+      SWITCHES.put("distant.hide_finer", DistantLand::hideFiner);
+      SWITCHES.put("distant.hide_sooner", DistantLand::hideSooner);
       SWITCHES.put("entities.card_corners", CardCorners::use);
       SWITCHES.put("entities.single_corners", CardCorners::useSingle);
       SWITCHES.put("entities.early_poses", LateModels::useEarlyPoses);

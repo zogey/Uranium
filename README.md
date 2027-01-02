@@ -12,9 +12,12 @@ There is more than FPS in it though. Distant Land shows terrain way past your re
 
 ## Install
 
-You can get the jar on [our Discord](https://discord.gg/jj3KMftYkF). Get Fabric Loader 0.20 or newer for 26.4.1 (with Java 25) and put the jar in your mods folder, but remove the old Uranium jar if you had one before.
+You can get Uranium from the [releases](https://github.com/zogey/Uranium/releases) or on [our Discord](https://discord.gg/jj3KMftYkF). There are two downloads:
 
-Fabric API isnt needed for Uranium itself. Sodium and Lithium can stay because Uranium just turns off its own parts that would do the same thing twice. But Distant Land doesnt work next to Sodium, and Iris isnt supported.
+- **The jar**, for an instance you already have. Get Fabric Loader 0.20 or newer for 26.4.1 (with Java 25) and put the jar in your mods folder, but remove the old Uranium jar if you had one before.
+- **Uranium.mrpack**, which makes a new instance for you. Import it in your launcher, for example Prism, ATLauncher or the Modrinth App.
+
+Fabric API isnt needed for Uranium itself. Sodium and Lithium can stay because Uranium just turns off its own parts that would do the same thing twice. But Distant Land doesnt work next to Sodium, and Iris isnt supported. Distant Land also needs Vulkan, so look at the Graphics API in your Video Settings.
 
 ## Found a bug?
 

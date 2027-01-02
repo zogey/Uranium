@@ -25,8 +25,6 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.level.levelgen.WorldgenRandom;
-import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.Heightmap.Types;
 import net.minecraft.world.level.levelgen.feature.TreeFeature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
@@ -66,7 +64,6 @@ public final class PlantWorld extends MadeWorld {
    final int[] harvestSolidKind = new int[76];
    final int[] harvestPlantKind = new int[76];
    final BitSet growHere = new BitSet();
-   final WorldgenRandom growRandom = new WorldgenRandom(new XoroshiroRandomSource(0L));
    /** As many as fit into grown. */
    static final int MOST_KINDS = 65536;
    /** From this number on they are in manyKinds, too. Below it, looking through them is quicker. */

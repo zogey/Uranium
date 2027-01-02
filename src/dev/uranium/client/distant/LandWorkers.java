@@ -130,6 +130,7 @@ final class LandWorkers {
 
    /** The heights of the world, for pieces made without the seed (LandTile.showAlone). 0: not known yet. */
    private volatile int minY;
+   private volatile @Nullable PieceStore store;
    private volatile int height;
 
    LandWorkers(@Nullable LandSource source, @Nullable LandPlants plants, KnownLand known, @Nullable BlockPalette palette, int threads) {
@@ -142,6 +143,23 @@ final class LandWorkers {
       for (int i = 1; i <= threads; i++) {
          this.start();
       }
+   }
+
+   /** Finished pieces of earlier games, see PieceStore. */
+   void useStore(@Nullable PieceStore store) {
+      this.store = store;
+   }
+
+   /** Whether a stored piece takes the place of this one that was just begun. */
+   private boolean isStored(LandTile tile, long key, long version) {
+      PieceStore store = this.store;
+      LandWorkers.Finished finished = store == null || tile.withoutTrees || tile.planted || tile.hung ? null : store.read(key, tile.isAlone, exactMask(tile, tile.isAlone), version);
+      if (finished == null) {
+         return false;
+      }
+
+      this.deliver(finished);
+      return true;
    }
 
    /** Whether what was seen before belongs to a world without a floor. With the seed that is known already. */
@@ -696,7 +714,7 @@ final class LandWorkers {
          long count = this.spent.get(4 * kind + 3);
          float pieces = (float)Math.max(1L, count) * 1000000.0F;
          text.append(
-            "; %d: %d x %.1f + %.1f + %.1f ms"
+            "; %d: %d x %.3f + %.3f + %.3f ms"
                .formatted(
                   kind,
                   count,
@@ -1029,6 +1047,7 @@ final class LandWorkers {
       LandColors colors = this.palette == null ? null : this.palette.forOneThread();
 
       for (LandWorkers.Task task = this.take(); task != null; task = this.take()) {
+         LandHeap.letClear();
          worker.begunAt = System.nanoTime();
          worker.task = task;
 
@@ -1125,7 +1144,7 @@ final class LandWorkers {
       // Shapes of explored land without the seed: servers and flat worlds, and pieces seen whole that grow nothing from the seed. Only what the shapes need.
       boolean alone = this.height > 0
          && known == 1156
-         && (tile.hasVisitedShapes() || tile.hasRings() || tile.hasWideRoof())
+         && (tile.hasVisitedShapes() || tile.hasRings() || tile.hasGaps() || tile.hasWideRoof())
          && (this.source == null || this.plants == null || !planted && !hung && !hasCanes && !this.source.hasBuildings(tile));
       if (alone) {
          tile.showAlone(this.source, this.known, this.minY, this.height);
@@ -1144,6 +1163,10 @@ final class LandWorkers {
             tile.isAlone = !tile.stands && !isExact && !(isForBuilding && tile.exactLists != null) && growsAlone(isWhole, this.hasView && this.wish.lonely.contains(key)) || isFirst && this.lacksLists(tile);
             tile.isForCrowns = !isWhole && !tile.isAlone && !tile.stands && !isForBuilding && !isExact;
             this.begin(tile, key, isExact || isForBuilding);
+            if (this.isStored(tile, key, version)) {
+               return;
+            }
+
             this.count(tile, 0);
             // Early: it doesn't wait for its buildings. If one isn't worked out yet, the piece awaits it and is made once more when nothing is missing any more.
             tile.isEarly = (!isWhole || isFirst) && !isForBuilding;
@@ -1181,6 +1204,10 @@ final class LandWorkers {
             tile.stands = !isFirst && this.whole.contains(key);
             tile.isAlone = !tile.stands && (isFirst || !this.exact.contains(key)) && growsAlone(isWhole, this.hasView && this.wish.lonely.contains(key));
             this.begin(tile, key, !isFirst && (this.exact.contains(key) || this.building.contains(key)));
+            if (this.isStored(tile, key, version)) {
+               return;
+            }
+
             this.count(tile, 0);
             tile.isRepair = !isFirst && this.repairs.contains(key);
             this.finish(key, this.make(tile, null, known), version, tile.isAlone, colors);
@@ -1284,7 +1311,14 @@ final class LandWorkers {
          boolean isWithout = tile.withoutTrees || tile.isNear && !tile.quick && mask != ExactLists.all(tile.level);
          // Also one that grew alone without a crown that could be cut, or without any tree: the real chunks may have others there.
          boolean isGuessed = tile.isGrown && !tile.withoutTrees && !tile.isNear && (tile.quick || !LandPlants.hasExact(tile.level) || mask != ExactLists.all(tile.level));
-         this.deliver(new LandWorkers.Finished(key, quads, version, tile.quick, tile.byCard, tile.calm, BlendedColors.madeWith(tile), tile.lit, tile.shaded, isAlone, isLonely, tile.awaitsBuildings, tile.planted, tile.hasHung, tile.isBare, mask, isWithout, isGuessed));
+         LandWorkers.Finished finished = new LandWorkers.Finished(key, quads, version, tile.quick, tile.byCard, tile.calm, BlendedColors.madeWith(tile), tile.lit, tile.shaded, isAlone, isLonely, tile.awaitsBuildings, tile.planted, tile.hasHung, tile.isBare, mask, isWithout, isGuessed);
+         PieceStore store = this.store;
+         // A tile that something went wrong with never got its plants.
+         if (store != null && tile.isGrown && tile.mended == null) {
+            store.write(finished, canBeWhole, mask);
+         }
+
+         this.deliver(finished);
          this.spend(tile, 2, System.nanoTime() - start);
          this.spend(tile, 3, 1L);
       }

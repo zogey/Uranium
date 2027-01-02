@@ -240,7 +240,7 @@ final class Floors {
       }
 
       LandTile tile(int level, int tileX, int tileZ) {
-         LandTile tile = new LandTile(level, tileX, tileZ);
+         LandTile tile = LandTile.floor(level, tileX, tileZ);
 
          for (int i = 0; i < tile.ground.length; i++) {
             tile.ground[i] = this.low == null ? this.ground[i] : (short)(this.lowest + (this.low[i] & 0xFF));

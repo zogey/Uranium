@@ -5,6 +5,7 @@ import dev.uranium.client.distant.CalmLand;
 import dev.uranium.client.distant.Detail;
 import dev.uranium.client.distant.LandShading;
 import dev.uranium.client.distant.NightLights;
+import dev.uranium.client.distant.PieceStore;
 import dev.uranium.client.distant.SoftChanges;
 import dev.uranium.client.distant.Workload;
 import dev.uranium.distant.BlendedColors;
@@ -46,5 +47,6 @@ public final class PlainAdvancedScreen extends PlainSettingsScreen {
          this.toggle("uranium.quality.soft", SoftChanges.isOn(), SoftChanges::turn, PlainSettingsScreen::whyNoLand),
          Setting.ofMinecraft(this.options.chunkSectionFadeInTime())
       );
+      this.big(this.slider("uranium.quality.stored", PieceStore.steps(), new DistantSettings.HowMuchStored(), PlainSettingsScreen::whyNoLand));
    }
 }

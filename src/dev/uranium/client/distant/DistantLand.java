@@ -1,5 +1,6 @@
 package dev.uranium.client.distant;
 
+import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.platform.Window;
@@ -139,8 +140,6 @@ public final class DistantLand {
    private final @Nullable CompletableFuture<@Nullable LandPrograms> programs;
    private @Nullable LandCard card;
    private @Nullable DistantGpuCuller gpuCuller;
-   private @Nullable HiddenLand hidden;
-   private final Matrix4f shownWith = new Matrix4f();
    private long chosenVersion;
    private int maxChosenQuads;
    private final LandMemory memory = new LandMemory(
@@ -234,6 +233,7 @@ public final class DistantLand {
    private int chunks;
    private long busyAt;
    private final LandStop stop = new LandStop();
+   private final @Nullable PieceStore store;
    private int missingInView;
    private int simpleInView;
    private int simple;
@@ -247,7 +247,7 @@ public final class DistantLand {
    private static volatile boolean awaited;
    private static final LandWait WAIT = new LandWait();
 
-   private DistantLand(@Nullable LandSeed seed, KnownLand known, BlockStateModelSet models) {
+   private DistantLand(@Nullable LandSeed seed, KnownLand known, BlockStateModelSet models, Path folder) {
       this.number = ++opened;
       this.models = models;
       this.known = known;
@@ -255,9 +255,10 @@ public final class DistantLand {
       this.palette = new BlockPalette(this.paints);
       this.palette.warmCommon();
       this.workers = new LandWorkers(seed == null ? null : seed.source(), seed == null ? null : seed.plants(), known, this.palette, THREADS);
+      this.store = seed == null ? null : PieceStore.open(folder, seed.level(), known, this.paints);
+      this.workers.useStore(this.store);
       this.programs = seed == null ? null : seed.programs();
       this.gpuCuller = DistantGpuCuller.tryCreate();
-      this.hidden = HiddenLand.tryCreate();
    }
 
    public static boolean isShown() {
@@ -285,7 +286,7 @@ public final class DistantLand {
          }
       }
 
-      if (on && !broken && level != null && level != withoutLand) {
+      if (on && !needsVulkan() && !broken && level != null && level != withoutLand) {
          BlockStateModelSet models = minecraft.getModelManager().getBlockStateModelSet();
          if (current != null && (current.level != level || current.models != models)) {
             close();
@@ -304,7 +305,7 @@ public final class DistantLand {
    }
 
    public static void expect(ServerLevel level) {
-      if (on && USE_SEED && hasLand(level.dimensionType())) {
+      if (on && !needsVulkan() && USE_SEED && hasLand(level.dimensionType())) {
          LandSeed.expect(level);
       }
    }
@@ -379,7 +380,7 @@ public final class DistantLand {
             if (seed != null && seed.start() != null && early == null && current == null && on && !broken) {
                ServerLevel level = seed.level();
                KnownLand known = known(minecraft, level.dimension(), level, level.registryAccess());
-               early = new DistantLand(LandSeed.find(level), known, minecraft.getModelManager().getBlockStateModelSet());
+               early = new DistantLand(LandSeed.find(level), known, minecraft.getModelManager().getBlockStateModelSet(), folder(minecraft, level.dimension(), level));
             }
 
             if (early != null) {
@@ -420,7 +421,7 @@ public final class DistantLand {
 
          if (land == null) {
             land = new DistantLand(
-               USE_SEED && real != null ? LandSeed.find(real) : null, known(minecraft, level.dimension(), real, level.registryAccess()), models
+               USE_SEED && real != null ? LandSeed.find(real) : null, known(minecraft, level.dimension(), real, level.registryAccess()), models, folder(minecraft, level.dimension(), real)
             );
             // Without the seed only the dimension says that there is no floor.
             if (land.seed == null) {
@@ -472,16 +473,15 @@ public final class DistantLand {
    private void stop() {
       this.chooser.shutdownNow();
       this.workers.stop();
+      if (this.store != null) {
+         this.store.close();
+      }
+
       this.palette.close();
       this.closeCard();
       if (this.gpuCuller != null) {
          this.gpuCuller.close();
          this.gpuCuller = null;
-      }
-
-      if (this.hidden != null) {
-         this.hidden.close();
-         this.hidden = null;
       }
 
       if (this.explorer != null) {
@@ -646,7 +646,6 @@ public final class DistantLand {
             double allPlain = 0.87 * Math.abs(camera.projectionMatrix.m11()) * Minecraft.getInstance().getWindow().getHeight() / 2.0;
             this.gpuCuller.prepareFrame(this.chosen, this.changes.leaving(), this.order, this.changes.isBusy(), this.chosenVersion, this.real, camera, this.level, allReal, allPlain, this.memory, matrix);
          } else {
-            this.shownWith.set(matrix.matrix());
             this.chooseDraws(camera);
             most = Math.max(Math.max(this.plain.most(), this.holes.most()), Math.max(this.far.most(), Math.max(this.water.most(), this.waterHoles.most())));
             if (most == 0) {
@@ -689,19 +688,10 @@ public final class DistantLand {
    private LandMatrix landMatrix(CameraRenderState camera) {
       Matrix4f proj = VulkanAccess.levelProjection(camera.projectionMatrix, new Matrix4f());
       Matrix4f mvp = new Matrix4f(proj).mul(RenderSystem.getModelViewMatrixCopy());
-      if (RenderSystem.getDevice().getDeviceInfo().isZZeroToOne()) {
-         mvp.m02(mvp.m02() * 0.9999F);
-         mvp.m12(mvp.m12() * 0.9999F);
-         mvp.m22(mvp.m22() * 0.9999F);
-         mvp.m32(mvp.m32() * 0.9999F);
-      } else {
-         // Without clip control the far end is at -1 instead of 0. A float is coarser there, so it takes a larger step.
-         // With 0.005 in place of 0.0049996, rounding would cut off some of the end of the land.
-         mvp.m02(mvp.m02() * 0.995F - mvp.m03() * 0.0049996F);
-         mvp.m12(mvp.m12() * 0.995F - mvp.m13() * 0.0049996F);
-         mvp.m22(mvp.m22() * 0.995F - mvp.m23() * 0.0049996F);
-         mvp.m32(mvp.m32() * 0.995F - mvp.m33() * 0.0049996F);
-      }
+      mvp.m02(mvp.m02() * 0.9999F);
+      mvp.m12(mvp.m12() * 0.9999F);
+      mvp.m22(mvp.m22() * 0.9999F);
+      mvp.m32(mvp.m32() * 0.9999F);
 
       float wider = 0.2F / Math.max(1.0F, Math.abs(proj.m11()) * Minecraft.getInstance().getWindow().getHeight());
       return LandMatrix.of(mvp, camera.pos, wider, (float)this.clearWater());
@@ -1470,10 +1460,6 @@ public final class DistantLand {
       double allPlain = 0.87 * Math.abs(camera.projectionMatrix.m11()) * Minecraft.getInstance().getWindow().getHeight() / 2.0;
       Vector3f ahead = new Vector3f(0.0F, 0.0F, -1.0F).rotate(camera.orientation);
       int ended = 0;
-      if (this.hidden != null) {
-         this.hidden.begin();
-      }
-
       for (int place = 0; place < size; place++) {
          if (order.isInView(place)) {
             double minX = order.minX[place] - x;
@@ -1498,10 +1484,6 @@ public final class DistantLand {
                if (covers != 2) {
                   // It still hides what is behind it, whoever hides it.
                   this.drawn[place] = covers == 0;
-                  if (this.hidden != null && this.hidden.hides(piece, camera.pos)) {
-                     continue;
-                  }
-
                   boolean seam = covers == 1 || !far && shape.seams() > 0 && this.real.covers(piece.key, false, 1) > 0;
                   LandDraws draws = this.plain;
                   if (covers != 0 || shape.hasShapes() || shape.hasHangings() && order.near[place] < SHAPES * allPlain) {
@@ -1559,10 +1541,6 @@ public final class DistantLand {
                   current.draw(pass, fog, current.plain, LandPipelines.Kind.PLAIN);
                   current.draw(pass, fog, current.holes, LandPipelines.Kind.HOLE);
                   current.draw(pass, fog, current.far, LandPipelines.Kind.FAR);
-                  if (current.hidden != null && !broken) {
-                     current.hidden.ask(current.shownWith);
-                  }
-
                   current.draw(pass, fog, current.water, LandPipelines.Kind.water(false));
                   current.draw(pass, fog, current.waterHoles, LandPipelines.Kind.water(true));
                }
@@ -1717,6 +1695,11 @@ public final class DistantLand {
       }
    }
 
+   /** The finished pieces on disk of the open dimension. From off to on there are some with the next world or dimension. */
+   static @Nullable PieceStore store() {
+      return current == null ? null : current.store;
+   }
+
    static void detailChanged() {
       if (current != null) {
          current.detail = 0;
@@ -1792,6 +1775,21 @@ public final class DistantLand {
       LandList.resting = !on;
    }
 
+   /** For Turns. */
+   public static void hideEdge(boolean on) {
+      DistantGpuCuller.hidesEdge = on;
+   }
+
+   /** For Turns. */
+   public static void hideFiner(boolean on) {
+      DistantGpuCuller.looksFiner = on;
+   }
+
+   /** For Turns. */
+   public static void hideSooner(boolean on) {
+      DistantGpuCuller.looksSooner = on;
+   }
+
    /** For Turns. Pieces that have them are made once more without, and the other way round. */
    public static void showHangings(boolean on) {
       Hangings.show(on);
@@ -1801,7 +1799,13 @@ public final class DistantLand {
    }
 
    public static boolean isAvailable() {
-      return UraniumMixinPlugin.states().isOn("distant.land");
+      return UraniumMixinPlugin.states().isOn("distant.land") && !needsVulkan();
+   }
+
+   /** The game runs on OpenGL: no distant land there. Before there is a device nobody knows, then it says false. */
+   public static boolean needsVulkan() {
+      GpuDevice device = RenderSystem.tryGetDevice();
+      return device != null && "OpenGL".equals(device.getDeviceInfo().backendName());
    }
 
    public static DistantLand.Progress progress() {

@@ -4,7 +4,7 @@ Uranium is free software under the GNU Lesser General Public License, version 3 
 
 **In the jar** there is no library and no other mod. Uranium runs with Minecraft and its libraries, and with Fabric Loader, Mixin and MixinExtras. None of them is part of this repository or of the jar.
 
-**From another version of Uranium:** [sheeno123](https://github.com/sheeno123/Uranium) changed Uranium under the same license (commit 18045e37, LGPL-3.0). From there come three parts: the loading screen that waits for distant land (`distant.loading`), trees that are the real ones at once (`distant.trees_at_once`), and distant land behind hills that OpenGL doesn't draw (`distant.hidden_land`). Thank you!
+**From another version of Uranium:** [sheeno123](https://github.com/sheeno123/Uranium) changed Uranium under the same license (commit 18045e37, LGPL-3.0). From there come two parts: the loading screen that waits for distant land (`distant.loading`) and trees that are the real ones at once (`distant.trees_at_once`). Thank you!
 
 **In `stubs/`, only for compiling and never in the jar:** a few interfaces with the names that they have in Fabric API (Apache License 2.0, text in [stubs/LICENSE-Apache-2.0.txt](stubs/LICENSE-Apache-2.0.txt), as it is in Fabric API's own jar) and in Mod Menu (MIT License, text in [stubs/LICENSE-MIT-ModMenu.txt](stubs/LICENSE-MIT-ModMenu.txt), as it is in Mod Menu's own repository).
 

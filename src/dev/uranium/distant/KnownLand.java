@@ -378,6 +378,21 @@ public final class KnownLand implements AutoCloseable {
       }
    }
 
+   /** Whether anything was seen in the square of this piece or in one beside it: what stands there can reach into it. */
+   public synchronized boolean isNearSeen(int level, int tileX, int tileZ) {
+      if (level >= LEVELS || this.files == null) {
+         return false;
+      }
+
+      for (int i = 0; i < 9; i++) {
+         if (this.square(level, tileX - 1 + i / 3, tileZ - 1 + i % 3, false) != null) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
    /** What was seen beyond the border of a piece with blocks, as far as its light comes from. The squares are those that show has just looked at. */
    synchronized void showAround(LandTile tile) {
       LandBlocks blocks = tile.blocks;
@@ -388,11 +403,13 @@ public final class KnownLand implements AutoCloseable {
       int margin = blocks.margin;
       int squareX = tile.x >> tile.level + 5;
       int squareZ = tile.z >> tile.level + 5;
+      Surface[] squares = new Surface[9];
 
       for (int sideX = -1; sideX <= 1; sideX++) {
          for (int sideZ = -1; sideZ <= 1; sideZ++) {
-            Surface square = sideX == 0 && sideZ == 0 ? null : this.square(tile.level, squareX + sideX, squareZ + sideZ, false);
-            if (square == null) {
+            Surface square = this.square(tile.level, squareX + sideX, squareZ + sideZ, false);
+            squares[sideX * 3 + sideZ + 4] = square;
+            if (square == null || sideX == 0 && sideZ == 0) {
                continue;
             }
 
@@ -406,6 +423,8 @@ public final class KnownLand implements AutoCloseable {
             }
          }
       }
+
+      RoofLight.spread(blocks, squares, tile.level);
    }
 
    private void openCrowns(int level, int squareX, int squareZ) {

@@ -50,6 +50,20 @@ public final class LandQuads {
       this.sprouts = sprouts;
    }
 
+   /** Everything but the picture numbers in the rectangles, which the caller has already translated. For StoredPiece. */
+   public static LandQuads of(long[] quads, int[] starts, int bottom, int top, int floor, boolean hasHangings, int sprouts, long @Nullable [] picture, long[] lamps, boolean isLit, boolean isPlain, boolean hasShapes) {
+      return new LandQuads(quads, starts, bottom, top, floor, hasHangings, sprouts, picture, picture == null ? 0 : picture.length).shining(lamps, isLit).shaped(isPlain, hasShapes);
+   }
+
+   /** The color of a rectangle, or the number of its paint with LandColors.TEXTURED. */
+   public static int color(long quad) {
+      return (int)(quad >>> 47) & 65535;
+   }
+
+   public static long withColor(long quad, int color) {
+      return quad & ~(65535L << 47) | (long)color << 47;
+   }
+
    public static LandQuads none() {
       return new LandQuads.Builder().build();
    }
@@ -97,6 +111,10 @@ public final class LandQuads {
    /** How many numbers its picture has. They need room like as many rectangles. */
    public int extra() {
       return this.extra;
+   }
+
+   public boolean hasPicture() {
+      return this.picture != null;
    }
 
    public long picture(int index) {

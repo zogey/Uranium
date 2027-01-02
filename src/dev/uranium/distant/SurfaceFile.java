@@ -89,6 +89,10 @@ final class SurfaceFile {
          }
       }
 
+      if (surface.gaps != null && Gaps.on && surface.gaps.count() > 0) {
+         tag.putLongArray("gaps", gaps(surface.gaps, blocks));
+      }
+
       tag.put("blocks", blocks.names);
       SurfaceFile.Names<Holder<Biome>> biomes = new SurfaceFile.Names<>(biome -> StringTag.valueOf(biome.unwrapKey().orElseThrow().identifier().toString()));
       tag.putByteArray("biome", biomes.numbers(surface.biome));
@@ -161,6 +165,7 @@ final class SurfaceFile {
             surface.middle = middle(tag.getLongArray("middle").orElse(new long[0]), surface, blocks);
          }
 
+         surface.gaps = gaps(tag.getLongArray("gaps").orElse(new long[0]), columns, blocks);
          surface.lookThroughBarriers();
          return surface;
       } else {
@@ -250,6 +255,57 @@ final class SurfaceFile {
       }
 
       return middle.count() > 0 ? middle : null;
+   }
+
+   /** Two numbers for each: column, roof, ground and water, then the two blocks. An older version doesn't know them and shows the stretch in Hollows. */
+   private static long[] gaps(Gaps gaps, SurfaceFile.Names<BlockState> blocks) {
+      LongArrayList entries = new LongArrayList();
+
+      for (int i = 0; i < gaps.size(); i++) {
+         Gaps.Gap[] column = gaps.column(i);
+
+         for (int k = 0; column != null && k < column.length; k++) {
+            Gaps.Gap gap = column[k];
+            entries.add((long)i << 48 | (gap.roof() & 65535L) << 32 | (gap.ground() & 65535L) << 16 | gap.water() & 65535L);
+            entries.add((long)(gap.top() == null ? 0 : blocks.number(gap.top())) << 32 | (gap.wet() == null ? 0 : blocks.number(gap.wet())));
+         }
+      }
+
+      return entries.toLongArray();
+   }
+
+   /** One that doesn't fit is left out on its own. */
+   private static @Nullable Gaps gaps(long[] entries, int columns, List<BlockState> blocks) {
+      if (!Gaps.on || entries.length == 0 || (entries.length & 1) != 0 || entries.length > 2 * Gaps.MOST) {
+         return null;
+      }
+
+      Gaps gaps = new Gaps(columns);
+      List<Gaps.Gap> column = new ArrayList<>();
+
+      for (int at = 0; at < entries.length; at += 2) {
+         int i = (int)(entries[at] >>> 48);
+         short roof = (short)(entries[at] >> 32);
+         short ground = (short)(entries[at] >> 16);
+         short water = (short)entries[at];
+         BlockState top = block(blocks, (int)(entries[at + 1] >>> 32));
+         BlockState wet = block(blocks, (int)entries[at + 1]);
+         boolean fits = roof > Math.max(ground, water) + 1 && (ground == -32768 || top != null) && (water == -32768 || wet != null);
+         if (i < columns && fits && (column.isEmpty() || roof <= column.getLast().ground())) {
+            column.add(new Gaps.Gap(roof, ground, water, top, wet));
+         }
+
+         if (i < columns && (at + 2 == entries.length || (int)(entries[at + 2] >>> 48) != i)) {
+            gaps.set(i, Gaps.array(column));
+            column.clear();
+         }
+      }
+
+      return gaps.count() > 0 ? gaps : null;
+   }
+
+   private static @Nullable BlockState block(List<BlockState> blocks, int number) {
+      return number > 0 && number <= blocks.size() ? blocks.get(number - 1) : null;
    }
 
    private static @Nullable Hollows hollows(CompoundTag tag, int columns, List<BlockState> blocks) {

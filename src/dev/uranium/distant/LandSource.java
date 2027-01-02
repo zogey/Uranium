@@ -77,6 +77,9 @@ public final class LandSource {
    private final DensityFunction soil;
    private boolean hasPrograms;
    private @Nullable LandPrograms programs;
+   private static final boolean LONE = !"false".equals(System.getProperty("uranium.distant.lone_columns"));
+   /** How many lone columns were looked at, for tests. */
+   static final java.util.concurrent.atomic.LongAdder LONES = new java.util.concurrent.atomic.LongAdder();
    private final LandCaves caves;
    private final @Nullable LandBuildings buildings;
    private final int minY;
@@ -202,7 +205,38 @@ public final class LandSource {
          card.copyGround(tile.ground);
       }
 
+      if (LONE && tile.level > 2 && !this.isOpen) {
+         this.lowerLone(tile);
+      }
+
       this.findSurface(context, tile, guess, card);
+   }
+
+   /**
+    * One place decides for a coarse column, and where that hits the only rock around, a needle stands there that is wider than the rock. So a column that is twice as high above all
+    * beside it as it is wide gets the height that at least half of its blocks reach, as closer ones do. Never below those beside it: a piece beside this one doesn't know of it, and there would be a hole.
+    */
+   private void lowerLone(LandTile tile) {
+      short[] before = null;
+
+      for (int x = 0; x < LandTile.SIZE; x++) {
+         for (int z = 0; z < LandTile.SIZE; z++) {
+            int i = LandTile.index(x, z);
+            short[] ground = before == null ? tile.ground : before;
+            int lowest = ground[i] - 2 * tile.step;
+            int beside = LandTile.NONE;
+
+            for (int k = 0; k < 9 && beside <= lowest; k++) {
+               beside = k == 4 ? beside : Math.max(beside, ground[LandTile.index(x + k / 3 - 1, z + k % 3 - 1)]);
+            }
+
+            if (ground[i] != LandTile.NONE && beside != LandTile.NONE && beside <= lowest) {
+               before = before == null ? tile.ground.clone() : before;
+               tile.ground[i] = (short)this.formulas.get().lattice.half(tile.x + x * tile.step, tile.z + z * tile.step, tile.step, beside, ground[i]);
+               LONES.increment();
+            }
+         }
+      }
    }
 
    /**

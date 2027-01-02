@@ -1,7 +1,7 @@
 {
 	"schemaVersion": 1,
 	"id": "uranium",
-	"version": "0.1.2+test18",
+	"version": "0.1.2+test19",
 	"name": "Uranium",
 	"description": "One performance mod. Vanilla behaviour, less waiting.",
 	"license": "LGPL-3.0-only",

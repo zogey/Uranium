@@ -5,6 +5,7 @@ import dev.uranium.client.distant.CalmLand;
 import dev.uranium.client.distant.Detail;
 import dev.uranium.client.distant.LandShading;
 import dev.uranium.client.distant.NightLights;
+import dev.uranium.client.distant.PieceStore;
 import dev.uranium.client.distant.SoftChanges;
 import dev.uranium.client.distant.Workload;
 import dev.uranium.client.menu.page.Make;
@@ -42,6 +43,7 @@ public final class LandAdvancedPage extends SettingsPage {
    protected void addRows(List<Widget> rows) {
       rows.add(LandRows.slider("uranium.quality.detail", Detail.steps(), new DistantSettings.HowFine()).lockedBecause(DistantSettings::whyLocked));
       rows.add(LandRows.slider("uranium.quality.processor", Workload.steps(), new DistantSettings.HowMuchWork()).lockedBecause(DistantSettings::whyLocked));
+      rows.add(LandRows.slider("uranium.quality.stored", PieceStore.steps(), new DistantSettings.HowMuchStored()).lockedBecause(DistantSettings::whyLocked));
       rows.add(toggle("uranium.quality.exact_buildings", () -> Optimizations.isWanted(LandBuildings.NAME), on -> this.choose(LandBuildings.NAME, on)));
       rows.add(
          toggle("uranium.quality.real_shapes", () -> Optimizations.isWanted(Shapes.NAME), on -> this.choose(Shapes.NAME, on))

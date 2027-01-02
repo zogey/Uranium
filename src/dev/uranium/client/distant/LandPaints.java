@@ -55,6 +55,7 @@ final class LandPaints implements AutoCloseable {
    private final int[] all = new int[6 * this.most];
    private final GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "Paints of distant land", 264, this.all.length * 4L);
    private int uploaded;
+   private List<LandPaints.Paint> inOrder = List.of();
 
    // Water keeps the color it has from its landscape, depth and ground. Only what makes a texel lighter or darker than the average comes on top.
    synchronized void water(LandPaints.Layer layer, int average) {
@@ -129,6 +130,23 @@ final class LandPaints implements AutoCloseable {
       return List.of();
    }
 
+   /** What the number stands for, or null. In the order of the numbers, so a paint comes after the one that lies below it. */
+   synchronized @Nullable Paint paint(int number) {
+      if (this.inOrder.size() < this.count - 1) {
+         LandPaints.Paint[] all = new LandPaints.Paint[this.count - 1];
+         this.numbers.forEach((paint, at) -> all[at - 1] = paint);
+         this.inOrder = List.of(all);
+      }
+
+      return number > 0 && number <= this.inOrder.size() ? this.inOrder.get(number - 1) : null;
+   }
+
+   /** The number of a paint from another game, with LandColors.TEXTURED. Without it if there is no room left. */
+   int number(LandPaints.Paint paint, int average) {
+      Integer known = this.numbers.get(paint);
+      return known != null ? 32768 | known : this.add(paint, average);
+   }
+
    int average(int color) {
       return (color & 32768) == 0 ? color : this.all[(color & 32767) * 6] & 32767;
    }
@@ -165,6 +183,6 @@ final class LandPaints implements AutoCloseable {
       }
    }
 
-   private record Paint(LandPaints.Layer base, LandPaints.@Nullable Layer over, boolean turns, int look, int tint, long box) {
+   record Paint(LandPaints.Layer base, LandPaints.@Nullable Layer over, boolean turns, int look, int tint, long box) {
    }
 }

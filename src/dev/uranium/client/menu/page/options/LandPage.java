@@ -36,10 +36,17 @@ public final class LandPage extends SettingsPage {
    @Override
    protected void addRows(List<Widget> rows) {
       Widget distant = Make.toggle("uranium.quality.distant", "uranium.quality.distant", DistantLand::isOn, DistantLand::turn)
-         .lockedBecause(() -> DistantLand.isAvailable() ? "" : Words.ours("uranium.disabled_in_optimizations"));
+         .lockedBecause(DistantSettings::whyMissing);
       String usual = distant.tip();
       // Too long for a row, and this one is chosen when the page opens.
-      rows.add(distant.withTip(() -> DistantSettings.remark().isEmpty() ? usual : DistantSettings.remark()));
+      rows.add(distant.withTip(() -> {
+         String remark = DistantLand.needsVulkan() ? DistantSettings.whyMissing() : DistantSettings.remark();
+         return remark.isEmpty() ? usual : remark;
+      }));
+      if (DistantSettings.isAboutZgc()) {
+         rows.add(Make.link("uranium.land.zgc.how", "uranium.land.zgc.how", () -> DistantSettings.explainZgc(this)));
+      }
+
       rows.add(LandRows.slider(Joined.quality(), this.menu).lockedBecause(DistantSettings::whyLocked));
       rows.add(LandRows.slider("uranium.quality.range", Range.steps(), new DistantSettings.HowFar()).lockedBecause(DistantSettings::whyLocked));
       Joined buildings = Joined.buildings();

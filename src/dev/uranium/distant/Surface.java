@@ -32,6 +32,8 @@ final class Surface {
     */
    private short @Nullable [] trunkEnd;
    @Nullable Hollows hollows;
+   /** Only where a column has more stretches of air than the one in hollows. */
+   @Nullable Gaps gaps;
    /** Only where a chunk has no floor. */
    @Nullable Islands islands;
    /** Only where something stands on the land. */
@@ -108,6 +110,7 @@ final class Surface {
          && this.trunkEnd(i) == other.trunkEnd(j)
          && isSame(this.biome[i], other.biome[j])
          && Hollows.isSame(this.hollows, i, other.hollows, j)
+         && Gaps.isSame(this.gaps, i, other.gaps, j)
          && Islands.isSame(this.islands, i, other.islands, j)
          && Footing.isSame(this.footing, i, other.footing, j)
          && Middle.isSame(this.middle, i, other.middle, j);
@@ -160,6 +163,14 @@ final class Surface {
       }
    }
 
+   private void gap(int i, @Nullable Gaps other, int j) {
+      if (other != null && other.has(j)) {
+         this.gaps().set(i, other.column(j));
+      } else if (this.gaps != null) {
+         this.gaps.set(i, null);
+      }
+   }
+
    private void foot(int i, @Nullable Footing other, int j) {
       if (other != null && other.has(j)) {
          this.footing().set(i, other.y[j], other.block[j]);
@@ -192,6 +203,14 @@ final class Surface {
       return this.footing;
    }
 
+   Gaps gaps() {
+      if (this.gaps == null) {
+         this.gaps = new Gaps(this.flags.length);
+      }
+
+      return this.gaps;
+   }
+
    Hollows hollows() {
       if (this.hollows == null) {
          this.hollows = new Hollows(this.flags.length);
@@ -219,6 +238,7 @@ final class Surface {
       this.endTrunk(i, other.trunkEnd(j));
       this.biome[i] = other.biome[j];
       this.hollow(i, other.hollows, j);
+      this.gap(i, other.gaps, j);
       this.island(i, other.islands, j);
       this.foot(i, other.footing, j);
       this.mid(i, other.middle, j);
@@ -328,6 +348,7 @@ final class Surface {
       if (level > LandBlocks.LAST_LEVEL) {
          // Coarser land shows no single blocks.
          result.footing = null;
+         result.gaps = null;
       }
 
       // Only pieces of level 0 show single blocks above their footing.
@@ -424,6 +445,13 @@ final class Surface {
          tile.hollows().set(to, this.hollows, from);
       } else if (tile.hollows != null) {
          tile.hollows.clear(to);
+      }
+
+      if (this.gaps != null && this.gaps.has(from)) {
+         tile.gaps().set(to, this.gaps.column(from));
+         tile.gaps.seaFirst(to, tile.hollows());
+      } else if (tile.gaps != null) {
+         tile.gaps.set(to, null);
       }
 
       if (tile.isOpen && this.islands != null && this.islands.has(from)) {
