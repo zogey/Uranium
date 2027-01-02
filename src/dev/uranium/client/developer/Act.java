@@ -113,6 +113,24 @@ public enum Act {
          steps.add(this.measured("uranium.tests.flying", 10.0, seconds -> Director.place(400.0 - seconds * 40.0, 140.0, 0.0, 90.0, 15.0)));
       }
    },
+   NEW_LAND(false, "uranium.tests.newland", "uranium.tests.newland.line") {
+      @Override
+      void add(List<Step> steps, Stage stage) {
+         int length = NewLand.seconds();
+         int speed = NewLand.speed();
+         steps.add(Step.run(() -> stage.land(false, stage.range())));
+         steps.addAll(Act.go(0.0, 165.0, 0.0, -90.0, 12.0));
+         steps.add(Step.until(60.0, TestWorld::isSettled));
+         
+         //we don't need initial move like in FLYING because we are testing new land generation, so 
+         //we want to start at 0,0 and move away from it
+         steps.add(this.measured("uranium.tests.newland", length, seconds -> {
+            double way = speed * (seconds);
+            Director.place(way, 165.0, 0.0, -90.0, 12.0);
+            this.say(Act.number(way));
+         }));
+      }
+   },
    MOBS(false, "uranium.tests.mobs", "uranium.tests.mobs.line") {
       @Override
       void add(List<Step> steps, Stage stage) {
