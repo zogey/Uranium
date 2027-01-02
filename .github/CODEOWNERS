@@ -11,3 +11,5 @@
 /resources/META-INF/                                               @zogey @realsebyake @AlternativeLua
 /src/dev/uranium/client/menu/data/Mojang.java                      @zogey @realsebyake @AlternativeLua
 /src/dev/uranium/client/menu/page/skin/                            @zogey @realsebyake @AlternativeLua
+/src/dev/uranium/client/metal/                                     @AlternativeLua
+/src/dev/uranium/client/distant/MetalLandCuller.java               @AlternativeLua
