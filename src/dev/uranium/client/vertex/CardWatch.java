@@ -1,8 +1,11 @@
 package dev.uranium.client.vertex;
 
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import dev.uranium.client.metal.MetalAccess;
 import dev.uranium.client.vulkan.StorageBuffer;
 import dev.uranium.client.vulkan.VulkanAccess;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VK12;
@@ -30,7 +33,7 @@ final class CardWatch {
    private int uploads;
    private int looks;
 
-   CardWatch(VulkanDevice device) {
+   CardWatch(@Nullable VulkanDevice device) {
       this.got = StorageBuffer.hostReadback(device, MOST_BYTES, "Uranium mob watch");
       this.want = MemoryUtil.nmemAllocChecked(MOST_BYTES);
    }
@@ -83,10 +86,19 @@ final class CardWatch {
       VulkanAccess.barrier(cmd, stack, 4096L, 4096L, 16384L, 8192L);
    }
 
-   void sent(VulkanDevice device) {
+   void copyWithMetal(GpuBuffer corners, long offset) {
+      int at = 0;
+
+      for (int i = 0; i < this.count; i++) {
+         MetalAccess.copy(corners, offset + this.pieces[i * 2], this.got.metal(), at, this.pieces[i * 2 + 1]);
+         at += this.pieces[i * 2 + 1];
+      }
+   }
+
+   void sent(@Nullable VulkanDevice device) {
       this.busy = true;
       this.arrived = false;
-      device.createCommandEncoder().queueForDestroy(() -> this.arrived = true);
+      VulkanAccess.later(device, () -> this.arrived = true);
    }
 
    /** False: the card drew other corners than the processor would have. */

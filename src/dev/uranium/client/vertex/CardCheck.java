@@ -4,12 +4,14 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.PoseStack.Pose;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import dev.uranium.client.vulkan.StorageBuffer;
+import dev.uranium.client.vulkan.VulkanAccess;
 import java.util.EnumSet;
 import java.util.Random;
 import net.minecraft.client.model.geom.ModelPart.Cube;
 import net.minecraft.client.renderer.texture.UvMapping;
 import net.minecraft.core.Direction;
 import org.joml.Quaternionf;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -25,7 +27,7 @@ final class CardCheck {
    private long want;
    private boolean arrived;
 
-   CardCheck(VulkanDevice device, CardCorners card) {
+   CardCheck(@Nullable VulkanDevice device, CardCorners card) {
       this.want = MemoryUtil.nmemAllocChecked(BYTES);
       StorageBuffer memory = null;
 
@@ -43,7 +45,7 @@ final class CardCheck {
       }
    }
 
-   private void start(VulkanDevice device, CardCorners card) {
+   private void start(@Nullable VulkanDevice device, CardCorners card) {
       Random random = new Random(1L);
       CubeVertices[] shapes = new CubeVertices[SHAPES];
 
@@ -100,9 +102,8 @@ final class CardCheck {
          MemoryUtil.memPutFloat(place + 12L, places[i].height);
       }
 
-      // written -> read by the processor
-      batch.send(0L, 0L, this.got.vkBuffer(), 0L, 16384L, 8192L);
-      device.createCommandEncoder().queueForDestroy(() -> this.arrived = true);
+      batch.send(this.got);
+      VulkanAccess.later(device, () -> this.arrived = true);
    }
 
    boolean hasArrived() {

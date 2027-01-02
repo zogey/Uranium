@@ -1,8 +1,11 @@
 package dev.uranium.client.vertex;
 
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import dev.uranium.Uranium;
+import dev.uranium.client.metal.MetalAccess;
+import dev.uranium.client.metal.MetalComputePipeline;
 import dev.uranium.client.vulkan.ComputePipeline;
 import dev.uranium.client.vulkan.StorageBuffer;
 import dev.uranium.client.vulkan.VulkanAccess;
@@ -127,7 +130,8 @@ public final class CardCorners {
    private static boolean broken;
    /** Counts all tables ever made, so a shape never mistakes its place in an old one for a place in this one. */
    private static int tables;
-   private final VulkanDevice device;
+   /** Null on Metal. */
+   private final @Nullable VulkanDevice device;
    private final List<Slot> slots = new ArrayList<>();
    private StorageBuffer table;
    private int tableWords;
@@ -143,11 +147,11 @@ public final class CardCorners {
    private int[] taken = new int[0];
    private int[] firsts = new int[0];
 
-   private CardCorners(VulkanDevice device) {
+   private CardCorners(@Nullable VulkanDevice device) {
       this.device = device;
       this.newTable();
       this.watch = new CardWatch(device);
-      VulkanAccess.beforeClose(device, this::close);
+      VulkanAccess.beforeClose(this::close);
    }
 
    /** Only between two frames: then no batch waits for its copy. */
@@ -225,10 +229,11 @@ public final class CardCorners {
    }
 
    private static @Nullable CardCorners get() {
-      VulkanDevice device = broken || !SAME_MATHS ? null : VulkanAccess.device();
-      if (device == null) {
+      if (broken || !SAME_MATHS || !VulkanAccess.isModern()) {
          return null;
       }
+
+      VulkanDevice device = VulkanAccess.device();
 
       if (current == null || current.device != device) {
          CardCorners card = new CardCorners(device);
@@ -567,15 +572,19 @@ public final class CardCorners {
    /** The memory of one upload, and what the program needs to find it. Free again when the card is done with the frame. */
    private static final class Slot {
       private final StorageBuffer memory;
-      private final ComputePipeline program;
+      /** The one on Vulkan, the other on Metal. */
+      private final @Nullable ComputePipeline program;
+      private final @Nullable MetalComputePipeline metalProgram;
       private final boolean single = singleCorners;
       private boolean busy = true;
 
-      private Slot(VulkanDevice device, long bytes) {
+      private Slot(@Nullable VulkanDevice device, long bytes) {
          this.memory = StorageBuffer.hostVisible(device, bytes, "Uranium mob poses");
 
          try {
-            this.program = new ComputePipeline(device, "card_corners", this.single ? CORNER_BY_CORNER : BOX_BY_BOX, BINDINGS, 12, 1);
+            String source = this.single ? CORNER_BY_CORNER : BOX_BY_BOX;
+            this.program = device == null ? null : new ComputePipeline(device, "card_corners", source, BINDINGS, 12, 1);
+            this.metalProgram = device == null ? MetalComputePipeline.of("card_corners", source) : null;
          } catch (RuntimeException e) {
             this.memory.close();
             throw e;
@@ -584,7 +593,9 @@ public final class CardCorners {
 
       private void close() {
          this.memory.close();
-         this.program.close();
+         if (this.program != null) {
+            this.program.close();
+         }
       }
    }
 
@@ -674,11 +685,53 @@ public final class CardCorners {
 
       /** Takes the place of the game's copy of the whole vertex buffer. */
       public void send(GpuBufferSlice source, GpuBufferSlice target) {
+         if (this.card.device == null) {
+            this.sendWithMetal(source, target.buffer(), target.offset());
+            return;
+         }
+
          // written -> read as corners
          this.send(VulkanAccess.vkBuffer(source.buffer()), source.offset(), VulkanAccess.vkBuffer(target.buffer()), target.offset(), 4L, 4L);
       }
 
-      void send(long from, long fromOffset, long to, long toOffset, long readBy, long readAs) {
+      /** For the check: nothing but corners of the card, read by the processor. */
+      void send(StorageBuffer target) {
+         if (this.card.device == null) {
+            this.sendWithMetal(null, target.metal(), 0L);
+         } else {
+            // written -> read by the processor
+            this.send(0L, 0L, target.vkBuffer(), 0L, 16384L, 8192L);
+         }
+      }
+
+      private void sendWithMetal(@Nullable GpuBufferSlice source, GpuBuffer to, long toOffset) {
+         for (int i = 0; i < this.restCount; i++) {
+            int start = this.rest[i * 2];
+            MetalAccess.copy(source.buffer(), source.offset() + start, to, toOffset + start, this.rest[i * 2 + 1] - start);
+         }
+
+         if (this.newBytes > 0) {
+            MetalAccess.copy(this.slot.memory.metal(), this.newStart, this.table.metal(), this.tableStart * 4L, this.newBytes);
+         }
+
+         MetalAccess.compute("Corners of mobs", pass -> {
+            pass.use(this.slot.metalProgram).buffer(0, this.slot.memory.metal(), 0L).buffer(1, this.table.metal(), 0L).buffer(2, to, toOffset);
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+               pass.constants(stack.malloc(12).putInt(this.boxStart / 4).putInt(this.boxes).putInt(this.lookStart / 4).flip());
+            }
+
+            pass.run(((this.slot.single ? this.boxes * CORNERS : this.boxes) + GROUP - 1) / GROUP, 1);
+         });
+         if (this.watched) {
+            this.card.watch.copyWithMetal(to, toOffset);
+            this.card.watch.sent(null);
+         }
+
+         Slot slot = this.slot;
+         MetalAccess.later(() -> slot.busy = false);
+      }
+
+      private void send(long from, long fromOffset, long to, long toOffset, long readBy, long readAs) {
          VulkanAccess.submitCompute(this.card.device, "Corners of mobs", cmd -> this.record(cmd, from, fromOffset, to, toOffset, readBy, readAs));
          if (this.watched) {
             this.card.watch.sent(this.card.device);
