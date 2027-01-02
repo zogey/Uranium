@@ -70,11 +70,11 @@ public final class TestWorld {
       List<Step> steps = new ArrayList<>();
       if (minecraft.level != null) {
          steps.add(Step.run(() -> minecraft.schedule(() -> minecraft.disconnectFromWorld(ClientLevel.DEFAULT_QUIT_MESSAGE))));
-         steps.add(Step.require(180.0, () -> minecraft.level == null && minecraft.getSingleplayerServer() == null && minecraft.gui.screen() != null));
+         steps.add(Step.require("close_world", 180.0, () -> minecraft.level == null && minecraft.getSingleplayerServer() == null && minecraft.gui.screen() != null));
       }
 
       steps.add(Step.run(() -> minecraft.schedule(fresh ? TestWorld::loadNewLand : TestWorld::load)));
-      steps.add(Step.require(180.0, () -> {
+      steps.add(Step.require("open_world", 180.0, () -> {
          if ((minecraft.level != null || minecraft.getSingleplayerServer() != null) && !isOpen()) {
             Director.stop();
             return false;
@@ -184,11 +184,17 @@ public final class TestWorld {
       return new Step() {
          private @Nullable Step work;
          private double again;
+         private boolean told;
 
          @Override
          public boolean frame(double seconds) {
             ClientLevel level = Minecraft.getInstance().level;
             if (seconds > 180.0) {
+               if (!this.told) {
+                  this.told = true;
+                  Director.waitExpired("building_ready", 180.0);
+               }
+
                return true;
             }
 
@@ -237,6 +243,7 @@ public final class TestWorld {
       );
       steps.add(
          Step.until(
+            "scene_arrival",
             180.0,
             () -> isReady()
                && minecraft.level.dimension().identifier().toString().equals(scene.world())

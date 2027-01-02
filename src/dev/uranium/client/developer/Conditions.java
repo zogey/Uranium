@@ -36,7 +36,21 @@ public final class Conditions {
     * With what a scene was measured. It is asked at both ends of each scene and never when the text is made: a window that was made smaller in between
     * would else count for scenes that ran in the large one.
     */
-   public record Scene(int width, int height, int distance, String limit, String land, String edges, String lod, String off) {
+   public record Scene(
+      int width,
+      int height,
+      int distance,
+      int effectiveDistance,
+      String limit,
+      boolean vsync,
+      int fpsLimit,
+      String land,
+      String edges,
+      String lod,
+      String off,
+      List<String> offList,
+      List<Setting> lodSettings
+   ) {
       /** All of it, as the text begins. */
       String lines() {
          return this.frame() + "\nSmooth Edges: " + this.edges + "\nLOD Settings: " + this.lod + "\nSwitched off: " + this.off + "\n";
@@ -48,7 +62,22 @@ public final class Conditions {
 
       /** Without far land: the Benchmark itself switches it for some scenes and puts it back at its end. */
       String unlikeByPlayer(Scene other) {
-         return new Scene(this.width, this.height, this.distance, this.limit, other.land, this.edges, this.lod, this.off).unlike(other);
+         return new Scene(
+               this.width,
+               this.height,
+               this.distance,
+               this.effectiveDistance,
+               this.limit,
+               this.vsync,
+               this.fpsLimit,
+               other.land,
+               this.edges,
+               this.lod,
+               this.off,
+               this.offList,
+               this.lodSettings
+            )
+            .unlike(other);
       }
 
       /** Only what is another thing here than there. Empty if nothing is. */
@@ -60,6 +89,10 @@ public final class Conditions {
 
          if (this.distance != other.distance) {
             all.add("view distance " + this.distance);
+         }
+
+         if (this.effectiveDistance != other.effectiveDistance) {
+            all.add("effective view distance " + this.effectiveDistance);
          }
 
          if (!this.limit.equals(other.limit)) {
@@ -89,16 +122,24 @@ public final class Conditions {
    public static Scene now() {
       Minecraft minecraft = Minecraft.getInstance();
       Window window = minecraft.getWindow();
-      String off = Modules.all().stream().map(module -> module.id()).filter(id -> !UraniumMixinPlugin.states().isOn(id)).collect(Collectors.joining(", "));
+      List<String> offList = Modules.all().stream().map(module -> module.id()).filter(id -> !UraniumMixinPlugin.states().isOn(id)).toList();
+      String off = String.join(", ", offList);
+      boolean vsync = minecraft.options.enableVsync().get();
+      int fpsLimit = minecraft.options.framerateLimit().get();
       return new Scene(
          window.getWidth(),
          window.getHeight(),
          minecraft.options.renderDistance().get(),
-         minecraft.options.enableVsync().get() ? "VSync" : String.valueOf(minecraft.options.framerateLimit().get()),
+         minecraft.options.getEffectiveRenderDistance(),
+         vsync ? "VSync" : String.valueOf(fpsLimit),
+         vsync,
+         fpsLimit,
          DistantLand.isOn() ? "to " + Range.blocks() + " blocks" : "off",
          SmoothEdges.report(),
          different(landWithoutRange()),
-         off.isEmpty() ? "nothing" : off
+         off.isEmpty() ? "nothing" : off,
+         offList,
+         land()
       );
    }
 

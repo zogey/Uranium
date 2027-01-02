@@ -68,7 +68,7 @@ public enum Act {
             });
          }
 
-         steps.add(Step.run(() -> Director.note(I18n.get("uranium.shows.jumps"), Meter.since(mark[0]), null)));
+         steps.add(Step.run(() -> Director.note(this.id(), I18n.get("uranium.shows.jumps"), Meter.since(mark[0]), null)));
       }
    },
    FLIGHT(true, "uranium.shows.flight", "uranium.shows.flight.line") {
@@ -100,8 +100,8 @@ public enum Act {
       @Override
       void add(List<Step> steps, Stage stage) {
          steps.addAll(Act.go(0.0, 140.0, 0.0, -90.0, 15.0));
-         steps.add(Step.until(60.0, TestWorld::isSettled));
-         steps.add(Step.until(90.0, () -> !DistantLand.isOn() || !DistantLand.isAvailable() || DistantLand.isFinished()));
+         steps.add(Step.until("chunks_settled", 60.0, TestWorld::isSettled));
+         steps.add(Step.until("distant_land_finished", 90.0, () -> !DistantLand.isOn() || !DistantLand.isAvailable() || DistantLand.isFinished()));
          steps.add(this.measured("uranium.tests.turning", 9.0, seconds -> Director.place(0.0, 140.0, 0.0, -90.0 + seconds * 40.0, 15.0)));
       }
    },
@@ -109,7 +109,7 @@ public enum Act {
       @Override
       void add(List<Step> steps, Stage stage) {
          steps.addAll(Act.go(0.0, 140.0, 0.0, -90.0, 15.0));
-         steps.add(Step.until(60.0, TestWorld::isSettled));
+         steps.add(Step.until("chunks_settled", 60.0, TestWorld::isSettled));
          steps.add(Step.move(10.0, seconds -> Director.place(seconds * 40.0, 140.0, 0.0, -90.0, 15.0)));
          steps.add(this.measured("uranium.tests.flying", 10.0, seconds -> Director.place(400.0 - seconds * 40.0, 140.0, 0.0, 90.0, 15.0)));
       }
@@ -121,7 +121,7 @@ public enum Act {
          int speed = NewLand.speed();
          steps.add(Step.run(() -> stage.land(false, stage.range())));
          steps.addAll(Act.go(0.0, 165.0, 0.0, -90.0, 12.0));
-         steps.add(Step.until(60.0, TestWorld::isSettled));
+         steps.add(Step.until("chunks_settled", 60.0, TestWorld::isSettled));
          steps.add(Step.run(NewLand::resetCount));
          
          //we don't need initial move like in FLYING because we are testing new land generation, so 
@@ -193,6 +193,12 @@ public enum Act {
       return this.key;
    }
 
+   /** The name a saved Benchmark run uses for this scene, in every language. */
+   String id() {
+      String id = this.key.substring(this.key.lastIndexOf('.') + 1);
+      return id.equals("newland") ? "new_land" : id;
+   }
+
    abstract void add(List<Step> var1, Stage var2);
 
    public static void play(List<Act> acts, Runnable finished) {
@@ -211,6 +217,7 @@ public enum Act {
 
       for (Act act : acts) {
          steps.add(Step.run(() -> {
+            Director.scene(act.id());
             Director.say(I18n.get(act.key), "");
             stage.land(stage.hasLand(), stage.range());
          }));
@@ -219,6 +226,9 @@ public enum Act {
 
       steps.add(Step.run(() -> Minecraft.getInstance().schedule(finished)));
       Director.play(steps, stage::restore);
+      if (acts.stream().noneMatch(Act::isShow)) {
+         Director.beginRun(acts.stream().map(Act::id).toList());
+      }
    }
 
    public static void visit(TestScene scene) {
@@ -245,7 +255,7 @@ public enum Act {
             return false;
          }
 
-         Director.note(I18n.get(name), Meter.since(mark[0]), extra.get());
+         Director.note(this.id(), I18n.get(name), Meter.since(mark[0]), extra.get());
          return true;
       };
    }
@@ -255,6 +265,7 @@ public enum Act {
       return List.of(
          Step.commands("gamemode spectator @a", "time set 6000", "weather clear", "execute in minecraft:overworld run tp @a " + place),
          Step.until(
+            "position",
             60.0,
             () -> TestWorld.isReady() && Math.abs(Minecraft.getInstance().player.getY() - y) < 1.0 && Math.abs(Minecraft.getInstance().player.getX() - x) < 1.0
          )
@@ -262,10 +273,16 @@ public enum Act {
    }
 
    private static Step land(double longest) {
-      return seconds -> seconds > longest
-         || !DistantLand.isOn()
-         || !DistantLand.isAvailable()
-         || seconds > 0.3 && DistantLand.progress().shown() && DistantLand.progress().missing() == 0;
+      return seconds -> {
+         boolean ready = !DistantLand.isOn()
+            || !DistantLand.isAvailable()
+            || seconds > 0.3 && DistantLand.progress().shown() && DistantLand.progress().missing() == 0;
+         if (seconds > longest && !ready) {
+            Director.waitExpired("distant_land_shown", longest);
+         }
+
+         return seconds > longest || ready;
+      };
    }
 
    private static void crowd(List<Step> steps, int many) {

@@ -1,6 +1,7 @@
 package dev.uranium.client.menu.page.developer;
 
 import dev.uranium.client.developer.Act;
+import dev.uranium.client.developer.BenchmarkResults;
 import dev.uranium.client.developer.NewLand;
 import dev.uranium.client.menu.layout.Arrangement;
 import dev.uranium.client.menu.layout.Rows;
@@ -39,6 +40,10 @@ final class ActsPage extends Page {
             ? Make.link("uranium.shows.all", "uranium.shows.all", () -> DeveloperPage.play(this, all))
             : Make.link("uranium.tests.all", "uranium.tests.all", () -> DeveloperPage.play(this, all))
       );
+
+      if (!this.shows) {
+         rows.add(Make.toggle("uranium.tests.save", "uranium.tests.save", BenchmarkResults::saves, BenchmarkResults::save));
+      }
 
       for (Act act : acts) {
          rows.add(Make.withTip(new Link(act.key(), Words.ours(act.key()), () -> DeveloperPage.play(this, List.of(act))), act.key()));
