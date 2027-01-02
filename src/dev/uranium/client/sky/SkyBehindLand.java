@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPass;
 import com.mojang.renderpearl.frontend.FrontendRenderPass;
+import dev.uranium.client.metal.MetalAccess;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import net.minecraft.client.renderer.RenderPassLayouts;
@@ -66,7 +67,7 @@ public final class SkyBehindLand {
    public static boolean postpone(RenderPass into, Runnable draw) {
       pass = null;
       sky = null;
-      if (resting || into.layout() != RenderPassLayouts.COLOR_DEPTH || vulkan(into) == null) {
+      if (resting || into.layout() != RenderPassLayouts.COLOR_DEPTH || vulkan(into) == null && !MetalAccess.isOn()) {
          return false;
       }
 
@@ -78,15 +79,14 @@ public final class SkyBehindLand {
    public static void drawNow(RenderPass current) {
       Runnable draw = sky;
       if (draw != null && pass == current) {
-         VulkanRenderPass vulkan = vulkan(current);
          pass = null;
          sky = null;
-         setDepthRange(vulkan, 0.0F);
+         setDepthRange(current, 0.0F);
 
          try {
             draw.run();
          } finally {
-            setDepthRange(vulkan, 1.0F);
+            setDepthRange(current, 1.0F);
          }
       }
    }
@@ -95,7 +95,13 @@ public final class SkyBehindLand {
       return pass instanceof FrontendRenderPass frontend && frontend.backend instanceof VulkanRenderPass vulkan ? vulkan : null;
    }
 
-   private static void setDepthRange(VulkanRenderPass pass, float end) {
+   private static void setDepthRange(RenderPass current, float end) {
+      VulkanRenderPass pass = vulkan(current);
+      if (pass == null) {
+         MetalAccess.depthRange(current, end);
+         return;
+      }
+
       try (MemoryStack stack = MemoryStack.stackPush()) {
          VkViewport.Buffer viewport = VkViewport.calloc(1, stack);
          viewport.width(pass.outputWidth).height(pass.outputHeight).minDepth(0.0F).maxDepth(end);

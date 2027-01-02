@@ -16,6 +16,8 @@ final class MetalConst {
    static final int CLEAR = 2;
    static final int STORE_NOTHING = 0;
    static final int STORE = 1;
+   /** Said when the pass ends. */
+   static final int STORE_LATER = 4;
    static final int TRIANGLES = 3;
    static final int INDEX_16 = 0;
    static final int INDEX_32 = 1;

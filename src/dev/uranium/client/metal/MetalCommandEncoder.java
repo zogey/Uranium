@@ -11,10 +11,14 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.backend.api.CommandEncoderBackend;
 import com.mojang.renderpearl.backend.api.RenderPassBackend;
 import dev.uranium.Uranium;
+import dev.uranium.client.vulkan.DepthClears;
+import dev.uranium.client.vulkan.PassJoint;
+import dev.uranium.mixin.UraniumMixinPlugin;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
@@ -37,6 +41,8 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
    private static final long STATUS = Objc.selector("status");
    private static final long ERROR = Objc.selector("error");
    private static final long BLIT = Objc.selector("blitCommandEncoder");
+   private static final long COMPUTE = Objc.selector("computeCommandEncoder");
+   private static final long FILL = Objc.selector("fillBuffer:range:value:");
    private static final long RENDER = Objc.selector("renderCommandEncoderWithDescriptor:");
    private static final long END = Objc.selector("endEncoding");
    private static final long COPY_BUFFER = Objc.selector("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:");
@@ -51,6 +57,8 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
    );
    /** The first submit has this number, the one before counts as done. So a fence can always be compared. */
    private static final long FIRST = 2L;
+   private static final boolean JOINED_PASSES = UraniumMixinPlugin.states().isOn("view.joined_passes");
+   private static final boolean DEPTH_CLEARS = UraniumMixinPlugin.states().isOn("terrain.depth_clears");
    private static final long PATIENCE_MS = 5000L;
    private static final long LAST_CHANCE_MS = 1000L;
    private static final long FOREVER_MS = 86_400_000L;
@@ -71,9 +79,17 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
    /** The last one of the submit before, which is the one we wait for. */
    private long awaitedCommands;
    private @Nullable MetalRenderPass pass;
+   /** Finished for the game, not yet for the card. Anything else that is written down ends it. */
+   private @Nullable MetalRenderPass open;
+   /** How the pass began that is drawn now or still open. */
+   private @Nullable RenderPassDescriptor began;
    private Leftovers now = new Leftovers();
    private Leftovers before = new Leftovers();
    private int errors;
+   /** Since the last submit. */
+   private boolean committedSomething;
+   /** Times that were asked for before anything was written down in this frame. */
+   private final List<MetalRenderPass.Stamp> starting = new ArrayList<>();
 
    MetalCommandEncoder(MetalDevice device) {
       this.device = device;
@@ -115,6 +131,7 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
          throw new IllegalStateException("Cannot copy while inside RenderPass");
       }
 
+      this.endOpen();
       if (this.blit == 0L) {
          long pool = Objc.openPool();
 
@@ -136,8 +153,21 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
       }
    }
 
+   private void endOpen() {
+      MetalRenderPass ended = this.open;
+      if (ended != null) {
+         this.open = null;
+         ended.end();
+      }
+   }
+
+   @Nullable RenderPassDescriptor openPass() {
+      return this.open == null ? null : this.began;
+   }
+
    /** An encoder for this descriptor. Whoever gets it ends and releases it. */
    long render(long descriptor) {
+      this.endOpen();
       this.endBlit();
       long pool = Objc.openPool();
 
@@ -158,10 +188,62 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
       Objc.release(encoder);
    }
 
+   long submitIndex() {
+      return this.submit;
+   }
+
+   /** While a pass is interrupted, everything can be written down that can't inside of one. */
+   void without(MetalRenderPass interrupted, Runnable work) {
+      this.pass = null;
+
+      try {
+         work.run();
+      } finally {
+         this.endBlit();
+         this.pass = interrupted;
+      }
+   }
+
+   void compute(String name, Consumer<MetalComputePass> work) {
+      if (this.pass != null) {
+         throw new IllegalStateException("Cannot compute while inside RenderPass");
+      }
+
+      this.endOpen();
+      this.endBlit();
+      long pool = Objc.openPool();
+      long compute;
+
+      try {
+         compute = Objc.retain(Objc.send(this.commands(), COMPUTE));
+      } finally {
+         Objc.closePool(pool);
+      }
+
+      try {
+         if (this.device.isDebuggingEnabled()) {
+            Objc.label(compute, name);
+         }
+
+         work.accept(new MetalComputePass(compute));
+      } finally {
+         end(compute);
+      }
+   }
+
+   /** One byte again and again. */
+   void fill(GpuBufferSlice target, int value) {
+      Objc.send(this.blit(), FILL, ((MetalGpuBuffer)target.buffer()).handle(), target.offset(), target.length(), value);
+   }
+
    private void commit() {
+      this.endOpen();
       this.endBlit();
       long buffer = this.commands();
       Objc.send(buffer, COMMIT);
+      this.committedSomething = true;
+      this.starting.forEach(stamp -> ((MetalQueryPool)stamp.pool()).set(stamp.index(), buffer, true));
+      this.starting.clear();
       if (this.committed != 0L) {
          Objc.release(this.committed);
       }
@@ -180,6 +262,7 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
       this.memory.endSubmit();
       Objc.send(this.commands(), SIGNAL, this.event, this.submit);
       this.commit();
+      this.committedSomething = false;
       this.submit++;
       long awaited = this.submit - 2L;
       if (!this.await(awaited, PATIENCE_MS)) {
@@ -253,8 +336,18 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
 
    @Override
    public RenderPassBackend createRenderPass(RenderPassDescriptor descriptor) {
-      this.endBlit();
-      this.pass = new MetalRenderPass(this.device, this, descriptor);
+      RenderPassDescriptor next = DEPTH_CLEARS ? DepthClears.join(descriptor, this::clearNow) : descriptor;
+      if (this.open != null && PassJoint.fits(this.began, next)) {
+         this.pass = this.open;
+         this.open = null;
+         this.pass.goOn(next);
+      } else {
+         this.endOpen();
+         this.endBlit();
+         this.pass = new MetalRenderPass(this.device, this, next);
+      }
+
+      this.began = next;
       return this.pass;
    }
 
@@ -266,6 +359,11 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
       }
 
       this.pass = null;
+      if (JOINED_PASSES && ended.timestamps().isEmpty() && PassJoint.canStayOpen(this.began)) {
+         this.open = ended;
+         return;
+      }
+
       ended.end();
       ended.timestamps().forEach(stamp -> this.writeTimestamp(stamp.pool(), stamp.index()));
    }
@@ -305,6 +403,7 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
 
    @Override
    public void clearColorAndDepthTextures(GpuTexture colorTexture, Vector4fc clearColor, GpuTexture depthTexture, double clearDepth) {
+      DepthClears.forget(depthTexture);
       if (colorTexture.getWidth(0) == depthTexture.getWidth(0) && colorTexture.getHeight(0) == depthTexture.getHeight(0)) {
          this.clear(colorTexture, clearColor, depthTexture, clearDepth);
       } else {
@@ -315,7 +414,20 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
 
    @Override
    public void clearDepthTexture(GpuTexture depthTexture, double clearDepth) {
-      this.clear(null, null, depthTexture, clearDepth);
+      if (!DEPTH_CLEARS || !DepthClears.postpone(depthTexture, clearDepth)) {
+         this.clearNow(depthTexture, clearDepth);
+      }
+   }
+
+   private void clearNow(GpuTexture depth, double value) {
+      this.clear(null, null, depth, value);
+   }
+
+   /** Before a copy, a clear of terrain.depth_clears that still waits has to be there. */
+   private void catchUp(GpuTexture used) {
+      if (DEPTH_CLEARS) {
+         DepthClears.catchUp(used, this::clearNow);
+      }
    }
 
    @Override
@@ -356,9 +468,11 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
    }
 
    private void copy(GpuBufferSlice source, GpuBufferSlice target, long length) {
-      long from = ((MetalGpuBuffer)source.buffer()).handle();
-      long to = ((MetalGpuBuffer)target.buffer()).handle();
-      Objc.quick(this.blit(), COPY_BUFFER, from, source.offset(), to, target.offset(), length);
+      this.copy(source.buffer(), source.offset(), target.buffer(), target.offset(), length);
+   }
+
+   void copy(GpuBuffer from, long fromOffset, GpuBuffer to, long toOffset, long length) {
+      Objc.quick(this.blit(), COPY_BUFFER, ((MetalGpuBuffer)from).handle(), fromOffset, ((MetalGpuBuffer)to).handle(), toOffset, length);
    }
 
    @Override
@@ -395,6 +509,7 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
    private void toTexture(
       GpuBuffer source, long offset, int rowWidth, GpuTexture destination, int x, int y, int width, int height, int mipLevel, int layer
    ) {
+      this.catchUp(destination);
       long row = (long)rowWidth * destination.getFormat().blockSize();
 
       try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -422,6 +537,7 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
          return;
       }
 
+      this.catchUp(source);
       long row = (long)width * source.getFormat().blockSize();
 
       try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -451,6 +567,8 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
          return;
       }
 
+      this.catchUp(source);
+      this.catchUp(destination);
       GpuFormat format = source.getFormat();
       if (format != destination.getFormat()) {
          // Vulkan copies between formats of the same size, Metal only on the way over a buffer.
@@ -521,11 +639,17 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
          return;
       }
 
-      if (this.commands != 0L || this.committed == 0L) {
+      if (this.commands == 0L && !this.committedSomething) {
+         ((MetalQueryPool)pool).set(index, 0L, true);
+         this.starting.add(new MetalRenderPass.Stamp(pool, index));
+         return;
+      }
+
+      if (this.commands != 0L) {
          this.commit();
       }
 
-      ((MetalQueryPool)pool).set(index, this.committed);
+      ((MetalQueryPool)pool).set(index, this.committed, false);
    }
 
    private static final class Leftovers {

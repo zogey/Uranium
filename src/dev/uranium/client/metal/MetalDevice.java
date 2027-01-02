@@ -21,6 +21,7 @@ import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
 import com.mojang.renderpearl.backend.api.CommandEncoderBackend;
 import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
 import com.mojang.renderpearl.backend.api.GpuSurfaceBackend;
+import dev.uranium.client.vulkan.VulkanAccess;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +36,8 @@ import org.lwjgl.system.MemoryUtil;
 final class MetalDevice implements GpuDeviceBackend {
    private static final long NAME = Objc.selector("name");
    private static final long MAX_BUFFER = Objc.selector("maxBufferLength");
+   private static final long WORKING_SET = Objc.selector("recommendedMaxWorkingSetSize");
+   private static final long ALLOCATED = Objc.selector("currentAllocatedSize");
    private static final long DEPTH_DESCRIPTOR = Objc.type("MTLDepthStencilDescriptor");
    private static final long STENCIL_DESCRIPTOR = Objc.type("MTLStencilDescriptor");
    private static final long SET_COMPARE = Objc.selector("setDepthCompareFunction:");
@@ -87,6 +90,14 @@ final class MetalDevice implements GpuDeviceBackend {
 
    MetalCommandEncoder encoder() {
       return this.encoder;
+   }
+
+   long workingSet() {
+      return Objc.send(this.handle, WORKING_SET);
+   }
+
+   long allocated() {
+      return Objc.send(this.handle, ALLOCATED);
    }
 
    MetalAreas areas() {
@@ -212,7 +223,9 @@ final class MetalDevice implements GpuDeviceBackend {
 
    @Override
    public void close() {
+      VulkanAccess.closing();
       this.encoder.close();
+      MetalComputePipeline.forgetAll();
       this.areas.close();
       this.depthStencils.values().forEach(Objc::release);
       this.depthStencils.clear();

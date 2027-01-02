@@ -52,6 +52,9 @@ final class MetalRenderPass implements RenderPassBackend {
    private static final long DRAW_INDEXED_INDIRECT = Objc.selector(
       "drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:"
    );
+   private static final long SET_COLOR_STORE = Objc.selector("setColorStoreAction:atIndex:");
+   private static final long SET_DEPTH_STORE = Objc.selector("setDepthStoreAction:");
+   private static final long SET_STENCIL_STORE = Objc.selector("setStencilStoreAction:");
    private static final long PUSH_GROUP = Objc.selector("pushDebugGroup:");
    private static final long POP_GROUP = Objc.selector("popDebugGroup");
    private static final int VERTEX = 0;
@@ -63,7 +66,7 @@ final class MetalRenderPass implements RenderPassBackend {
    private static final int STRUCT = 16;
    private final MetalDevice device;
    private final MetalCommandEncoder encoder;
-   private final RenderPassDescriptor descriptor;
+   private RenderPassDescriptor descriptor;
    private final int width;
    private final int height;
    private final int[] firstUse;
@@ -76,6 +79,8 @@ final class MetalRenderPass implements RenderPassBackend {
    private final long[][] boundTextures = new long[STAGES][SLOTS];
    private final long[][] boundSamplers = new long[STAGES][SLOTS];
    private int subpass;
+   /** The pass was interrupted and goes on: nothing is cleared or forgotten again. */
+   private boolean resumed;
    private long handle;
    private int groups;
    private @Nullable MetalRenderPipeline pipeline;
@@ -93,6 +98,7 @@ final class MetalRenderPass implements RenderPassBackend {
    private int viewY;
    private int viewWidth;
    private int viewHeight;
+   private float depthEnd = 1.0F;
    private int cutX;
    private int cutY;
    private int cutWidth;
@@ -153,7 +159,7 @@ final class MetalRenderPass implements RenderPassBackend {
    private int loading(int attachment) {
       RenderPassDescriptor.Attachment what = this.descriptor.attachments().get(attachment);
       // Metal always clears or forgets everything, also what lies outside of the area the pass is for.
-      if (this.firstUse[attachment] != this.subpass || !this.isWhole()) {
+      if (this.resumed || this.firstUse[attachment] != this.subpass || !this.isWhole()) {
          return MetalConst.LOAD;
       }
 
@@ -163,7 +169,7 @@ final class MetalRenderPass implements RenderPassBackend {
    private int storing(int attachment) {
       return this.lastUse[attachment] != this.subpass || !this.isWhole() || this.descriptor.attachments().get(attachment).store()
          ? MetalConst.STORE
-         : MetalConst.STORE_NOTHING;
+         : MetalConst.STORE_LATER;
    }
 
    private void begin() {
@@ -211,7 +217,7 @@ final class MetalRenderPass implements RenderPassBackend {
       }
 
       this.forget();
-      if (!this.isWhole()) {
+      if (!this.isWhole() && !this.resumed) {
          this.clearArea(part);
       }
 
@@ -262,7 +268,30 @@ final class MetalRenderPass implements RenderPassBackend {
       return this.firstUse[attachment] == this.subpass && this.descriptor.attachments().get(attachment).clearValue() != null;
    }
 
-   private void finish() {
+   /** What isn't needed after the pass isn't written to memory, unless the pass goes on after a break. */
+   private void finish(boolean goesOn) {
+      RenderPassLayout.Subpass part = this.descriptor.layout().subpass(this.subpass);
+      long action = goesOn ? MetalConst.STORE : MetalConst.STORE_NOTHING;
+
+      for (int i = 0; i < part.colorAttachments().size(); i++) {
+         int attachment = part.colorAttachments().getByte(i);
+         if (attachment != UNUSED && this.storing(attachment) == MetalConst.STORE_LATER) {
+            Objc.send(this.handle, SET_COLOR_STORE, action, i);
+         }
+      }
+
+      int depth = part.depthStencilAttachment();
+      if (depth != UNUSED && this.storing(depth) == MetalConst.STORE_LATER) {
+         GpuFormat format = this.descriptor.attachments().get(depth).textureView().texture().getFormat();
+         if (format.hasDepthAspect()) {
+            Objc.send(this.handle, SET_DEPTH_STORE, action);
+         }
+
+         if (format.hasStencilAspect()) {
+            Objc.send(this.handle, SET_STENCIL_STORE, action);
+         }
+      }
+
       for (; this.groups > 0; this.groups--) {
          Objc.send(this.handle, POP_GROUP);
       }
@@ -271,8 +300,42 @@ final class MetalRenderPass implements RenderPassBackend {
       this.handle = 0L;
    }
 
+   /** Another pass of the game with the same pictures. For the card it is still this one. */
+   void goOn(RenderPassDescriptor next) {
+      this.descriptor = next;
+      this.depthEnd = 1.0F;
+      Arrays.fill(this.uniforms, null);
+      Arrays.fill(this.vertexBuffers, null);
+      this.indexBuffer = null;
+      this.setViewport(0, 0, this.width, this.height);
+      this.disableScissor();
+      RenderPassLayout.Subpass part = next.layout().subpass(0);
+      int depth = part.depthStencilAttachment();
+      if (depth != UNUSED && next.attachments().get(depth).clearValue() != null) {
+         // The depth the pass would have begun with has its place among the draws here.
+         this.clearArea(part);
+         this.forget();
+         this.sendViewport();
+      }
+
+      if (this.device.isDebuggingEnabled()) {
+         Objc.label(this.handle, next.label().get());
+      }
+   }
+
    void end() {
-      this.finish();
+      this.finish(false);
+   }
+
+   void suspend(Runnable work) {
+      this.finish(true);
+
+      try {
+         this.encoder.without(this, work);
+      } finally {
+         this.resumed = true;
+         this.begin();
+      }
    }
 
    List<Stamp> timestamps() {
@@ -281,8 +344,9 @@ final class MetalRenderPass implements RenderPassBackend {
 
    @Override
    public void nextSubpass() {
-      this.finish();
+      this.finish(false);
       this.subpass++;
+      this.resumed = false;
       this.begin();
    }
 
@@ -354,6 +418,27 @@ final class MetalRenderPass implements RenderPassBackend {
       this.changed = -1L;
    }
 
+   /** Draws without color and depth, see MetalBoxPipeline. Whoever draws next sets its pipeline again. */
+   void drawBoxes(MetalBoxPipeline boxes, GpuBuffer[] buffers, ByteBuffer pushed, int corners, int count) {
+      Objc.quick(this.handle, SET_PIPELINE, boxes.handle());
+      Objc.quick(this.handle, SET_DEPTH_STENCIL, boxes.depthStencil());
+      Objc.quick(this.handle, SET_CULL, 0L);
+      this.pipeline = null;
+      this.depthStencil = boxes.depthStencil();
+      this.cull = false;
+
+      for (int i = 0; i < buffers.length; i++) {
+         long buffer = ((MetalGpuBuffer)buffers[i]).handle();
+         this.bindBuffer(VERTEX, i, buffer, 0L);
+         this.bindBuffer(FRAGMENT, i, buffer, 0L);
+      }
+
+      long address = MemoryUtil.memAddress(pushed);
+      Objc.quick(this.handle, SET_BYTES[VERTEX], address, pushed.remaining(), MetalShaders.PUSH_CONSTANTS);
+      Objc.quick(this.handle, SET_BYTES[FRAGMENT], address, pushed.remaining(), MetalShaders.PUSH_CONSTANTS);
+      Objc.quick(this.handle, DRAW, MetalConst.TRIANGLES, 0L, corners, count, 0L);
+   }
+
    @Override
    public void setUniform(int index, @Nullable Object value) {
       this.uniforms[index] = value;
@@ -384,9 +469,14 @@ final class MetalRenderPass implements RenderPassBackend {
       this.sendViewport();
    }
 
+   void setDepthRange(float end) {
+      this.depthEnd = end;
+      this.sendViewport();
+   }
+
    private void sendViewport() {
       try (MemoryStack stack = MemoryStack.stackPush()) {
-         long viewport = MemoryUtil.memAddress(stack.doubles(this.viewX, this.viewY, this.viewWidth, this.viewHeight, 0.0, 1.0));
+         long viewport = MemoryUtil.memAddress(stack.doubles(this.viewX, this.viewY, this.viewWidth, this.viewHeight, 0.0, this.depthEnd));
          Objc.quick(this.handle, SET_VIEWPORT, viewport);
       }
    }

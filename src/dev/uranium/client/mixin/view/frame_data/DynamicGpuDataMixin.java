@@ -27,7 +27,7 @@ abstract class DynamicGpuDataMixin {
 
    @Inject(method = "writeChunkSectionsInstanced", at = @At("HEAD"))
    private void uranium$inPlace(List<ChunkSectionInfo> infos, CallbackInfoReturnable<GpuBufferSlice> cir) {
-      if (VulkanAccess.device() != null && (this.chunkSections == null || (this.chunkSections.usage() & GpuBuffer.USAGE_VERTEX) == 0)) {
+      if (VulkanAccess.isModern() && (this.chunkSections == null || (this.chunkSections.usage() & GpuBuffer.USAGE_VERTEX) == 0)) {
          if (this.chunkSections != null) {
             this.chunkSections.close();
          }

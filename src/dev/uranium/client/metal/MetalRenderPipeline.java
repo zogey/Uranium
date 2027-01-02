@@ -26,6 +26,7 @@ final class MetalRenderPipeline implements BackendRenderPipeline {
    private static final long VERTEX_DESCRIPTOR = Objc.type("MTLVertexDescriptor");
    private static final long SET_LANGUAGE = Objc.selector("setLanguageVersion:");
    private static final long SET_INVARIANT = Objc.selector("setPreserveInvariance:");
+   private static final long SET_FAST_MATH = Objc.selector("setFastMathEnabled:");
    private static final long NEW_LIBRARY = Objc.selector("newLibraryWithSource:options:error:");
    private static final long NEW_FUNCTION = Objc.selector("newFunctionWithName:");
    private static final long NEW_PIPELINE = Objc.selector("newRenderPipelineStateWithDescriptor:error:");
@@ -127,6 +128,11 @@ final class MetalRenderPipeline implements BackendRenderPipeline {
 
    /** A function in Metal's language. The caller releases it. */
    static long function(MetalDevice device, String name, String text, String entryPoint) {
+      return function(device, name, text, entryPoint, true);
+   }
+
+   /** @param loose whether Metal may calculate as if all numbers were exact, as MoltenVK lets it for what is drawn */
+   static long function(MetalDevice device, String name, String text, String entryPoint, boolean loose) {
       long pool = Objc.openPool();
       long options = Objc.create(OPTIONS);
 
@@ -134,6 +140,7 @@ final class MetalRenderPipeline implements BackendRenderPipeline {
          long error = stack.ncalloc(8, 1, 8);
          Objc.send(options, SET_LANGUAGE, MetalShaders.LANGUAGE_FOR_COMPILER);
          Objc.send(options, SET_INVARIANT, 1L);
+         Objc.send(options, SET_FAST_MATH, loose ? 1L : 0L);
          long library = Objc.send(device.handle(), NEW_LIBRARY, Objc.string(text), options, error);
          if (library == 0L) {
             throw new IllegalArgumentException(name + ": " + Objc.describe(MemoryUtil.memGetLong(error)));

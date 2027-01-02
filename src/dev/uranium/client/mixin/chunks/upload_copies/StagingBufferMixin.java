@@ -38,7 +38,7 @@ abstract class StagingBufferMixin implements StagingPlaces {
       at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/device/HintsAndWorkarounds;writeToBufferIsSlow()Z")
    )
    private static boolean uranium$onlyOneCopy(boolean slow) {
-      return slow || VulkanAccess.device() != null;
+      return slow || VulkanAccess.isModern();
    }
 
    /**

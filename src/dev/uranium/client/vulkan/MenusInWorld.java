@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import dev.uranium.client.metal.MetalAccess;
 import java.util.List;
 import java.util.stream.Stream;
 import net.minecraft.client.renderer.RenderPassLayouts;
@@ -21,12 +22,7 @@ public final class MenusInWorld {
 
    /** The depth of the pass the menus can go on in, or nothing. */
    public static @Nullable GpuTextureView depthToGoOnWith(GpuTextureView color) {
-      VulkanDevice device = VulkanAccess.device();
-      if (device == null || !((Object)device.createCommandEncoder() instanceof OpenPass encoder)) {
-         return null;
-      }
-
-      RenderPassDescriptor open = encoder.uranium$openPass();
+      RenderPassDescriptor open = openPass();
       if (open == null || !open.layout().equals(RenderPassLayouts.COLOR_DEPTH)) {
          return null;
       }
@@ -37,6 +33,15 @@ public final class MenusInWorld {
             && open.renderArea().equals(new RenderPass.RenderArea(0, 0, color.getWidth(0), color.getHeight(0)))
          ? attachments.get(1).textureView()
          : null;
+   }
+
+   private static @Nullable RenderPassDescriptor openPass() {
+      if (MetalAccess.isOn()) {
+         return MetalAccess.openPass();
+      }
+
+      VulkanDevice device = VulkanAccess.device();
+      return device != null && (Object)device.createCommandEncoder() instanceof OpenPass encoder ? encoder.uranium$openPass() : null;
    }
 
    /** One that compares depths would find none in the menus' own pass and draw everything. In the world's pass it would find some. */

@@ -67,7 +67,7 @@ final class LandAim {
 
    /** When the world is drawn and nothing in front of it yet. changed is told on the render thread some frames later if other land is there. */
    void read(RenderTarget target, CameraRenderState camera, long now, Runnable changed) {
-      if (this.isReading || now - this.readAt < AGAIN || target.getDepthTexture() == null || VulkanAccess.device() == null) {
+      if (this.isReading || now - this.readAt < AGAIN || target.getDepthTexture() == null || !VulkanAccess.isModern()) {
          return;
       }
 
