@@ -10,6 +10,8 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import dev.uranium.Uranium;
+import dev.uranium.client.metal.MetalAccess;
+import dev.uranium.client.metal.MetalBoxPipeline;
 import dev.uranium.client.vulkan.BoxPipeline;
 import dev.uranium.client.vulkan.IndirectCountPass;
 import dev.uranium.client.vulkan.StorageBuffer;
@@ -118,7 +120,10 @@ public final class SeenBoxes {
    /** The commands in our memory still fit the list and what is hidden. */
    private boolean sorted;
    private @Nullable VulkanDevice device;
+   /** There is a device and all that belongs to it. On Metal the one above stays null. */
+   private boolean ready;
    private @Nullable BoxPipeline pipeline;
+   private @Nullable MetalBoxPipeline metalPipeline;
    private RenderPassLayout.@Nullable Subpass subpass;
    private @Nullable GpuBuffer commandBuffer;
    private @Nullable StorageBuffer seen;
@@ -208,35 +213,52 @@ public final class SeenBoxes {
 
    private boolean begin() {
       VulkanDevice device = VulkanAccess.device();
-      if (device == null || !device.enabledFeatures.contains(VulkanFeatures.FRAGMENT_STORES_FEATURESET)) {
+      boolean isMetal = MetalAccess.isOn();
+      if (!isMetal && (device == null || !device.enabledFeatures.contains(VulkanFeatures.FRAGMENT_STORES_FEATURESET))) {
          failed = true;
          Uranium.LOGGER.info("terrain.seen_boxes: this graphics card can't do it");
          return false;
       }
 
-      if (this.device != device) {
+      if (!this.ready || this.device != device) {
          this.device = device;
+         this.ready = true;
          this.pipelineFor(RenderPassLayouts.COLOR_DEPTH.subpass(0));
 
          for (int i = 0; i < SLOTS; i++) {
-            this.slots[i] = new Slot(this.pipeline.buffers());
+            this.slots[i] = new Slot(isMetal ? null : this.pipeline.buffers());
          }
 
-         VulkanAccess.beforeClose(device, this::close);
+         VulkanAccess.beforeClose(this::close);
       }
 
       return true;
    }
 
    private void pipelineFor(RenderPassLayout.Subpass subpass) {
-      if (this.pipeline == null || !subpass.equals(this.subpass)) {
-         if (this.pipeline != null) {
-            this.pipeline.close();
+      if (this.pipeline == null && this.metalPipeline == null || !subpass.equals(this.subpass)) {
+         this.closePipeline();
+         if (this.device == null) {
+            this.metalPipeline = new MetalBoxPipeline(subpass, VERTEX, FRAGMENT);
+         } else {
+            this.pipeline = new BoxPipeline(this.device, subpass, VERTEX, FRAGMENT);
          }
 
-         this.pipeline = new BoxPipeline(this.device, subpass, VERTEX, FRAGMENT);
          this.subpass = subpass;
       }
+   }
+
+   private void closePipeline() {
+      if (this.pipeline != null) {
+         this.pipeline.close();
+      }
+
+      if (this.metalPipeline != null) {
+         this.metalPipeline.close();
+      }
+
+      this.pipeline = null;
+      this.metalPipeline = null;
    }
 
    private void close() {
@@ -252,14 +274,11 @@ public final class SeenBoxes {
          this.seen.close();
       }
 
-      if (this.pipeline != null) {
-         this.pipeline.close();
-      }
-
+      this.closePipeline();
       this.commandBuffer = null;
       this.seen = null;
-      this.pipeline = null;
       this.device = null;
+      this.ready = false;
       this.sorted = false;
       this.draws = null;
       this.current = null;
@@ -468,7 +487,10 @@ public final class SeenBoxes {
          out += BOX;
       }
 
-      slot.set.set(slot.boxes.vkBuffer(), VulkanAccess.vkBuffer(this.commandBuffer), this.seen.vkBuffer());
+      if (slot.set != null) {
+         slot.set.set(slot.boxes.vkBuffer(), VulkanAccess.vkBuffer(this.commandBuffer), this.seen.vkBuffer());
+      }
+
       slot.asked = this.askedCount;
       slot.stamp = this.frame;
       slot.drawn = false;
@@ -507,10 +529,15 @@ public final class SeenBoxes {
          ByteBuffer pushed = stack.calloc(BoxPipeline.PUSHED);
          this.view.get(0, pushed);
          pushed.putFloat(64, SIZE).putInt(68, slot.stamp);
-         this.pipeline.draw(vulkanPass.uranium$commands(), slot.set, pushed, slot.asked);
+         if (this.metalPipeline != null) {
+            this.metalPipeline.draw(pass, pushed, slot.asked, slot.boxes.metal(), this.commandBuffer, this.seen.metal());
+            MetalAccess.breakPass(pass, () -> MetalAccess.copy(this.seen.metal(), 0L, slot.answers.metal(), 0L, slot.asked * 4L));
+         } else {
+            this.pipeline.draw(vulkanPass.uranium$commands(), slot.set, pushed, slot.asked);
+            vulkanPass.uranium$suspendForCompute(cmd -> this.waitAndCopy(cmd, slot));
+         }
       }
 
-      vulkanPass.uranium$suspendForCompute(cmd -> this.waitAndCopy(cmd, slot));
       slot.drawn = true;
    }
 
@@ -526,7 +553,7 @@ public final class SeenBoxes {
 
    /** What one frame asks, kept until the card has answered. */
    private static final class Slot {
-      private final BoxPipeline.Buffers set;
+      private final BoxPipeline.@Nullable Buffers set;
       private @Nullable StorageBuffer boxes;
       private @Nullable StorageBuffer answers;
       private int[] indexes = new int[0];
@@ -536,11 +563,11 @@ public final class SeenBoxes {
       private boolean drawn;
       private @Nullable GpuFence fence;
 
-      private Slot(BoxPipeline.Buffers set) {
+      private Slot(BoxPipeline.@Nullable Buffers set) {
          this.set = set;
       }
 
-      private void ensure(VulkanDevice device, int count) {
+      private void ensure(@Nullable VulkanDevice device, int count) {
          if (count > this.indexes.length) {
             this.closeBuffers();
             int size = Math.max(1024, count + count / 2);
@@ -560,7 +587,10 @@ public final class SeenBoxes {
 
       private void close() {
          this.closeBuffers();
-         this.set.close();
+         if (this.set != null) {
+            this.set.close();
+         }
+
          if (this.fence != null) {
             this.fence.close();
          }

@@ -12,6 +12,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanGpuSampler;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
+import dev.uranium.client.metal.MetalAccess;
 import dev.uranium.client.timer.PassTimers;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
@@ -43,6 +44,7 @@ public final class VulkanAccess {
    private static @Nullable VulkanDevice cachedMemoryDevice;
    private static long cachedDeviceLocalMB = -1L;
    private static final Map<VulkanDevice, List<Runnable>> BEFORE_CLOSE = new IdentityHashMap<>();
+   private static final List<Runnable> BEFORE_METAL_CLOSES = new ArrayList<>();
 
    private VulkanAccess() {
    }
@@ -64,6 +66,26 @@ public final class VulkanAccess {
       return RenderSystem.tryGetDevice() instanceof FrontendGpuDevice frontend && frontend.backend instanceof VulkanDevice vulkan ? vulkan : null;
    }
 
+   /** Vulkan or Metal. Both let a buffer be written while the card reads another part of it, and both count their submits. OpenGL does neither. */
+   public static boolean isModern() {
+      return device() != null || MetalAccess.isOn();
+   }
+
+   /** When the card is done with what is written now. Without a device it is Metal's. */
+   public static void later(@Nullable VulkanDevice device, Runnable work) {
+      if (device != null) {
+         device.createCommandEncoder().queueForDestroy(work::run);
+      } else {
+         MetalAccess.later(work);
+      }
+   }
+
+   /** The number of the submit that is written now, -1 on OpenGL. */
+   public static long submitIndex() {
+      VulkanDevice device = device();
+      return device != null ? device.createCommandEncoder().currentSubmitIndex : MetalAccess.isOn() ? MetalAccess.submitIndex() : -1L;
+   }
+
    /** For things kept as long as the device lives. Vulkan wants all of them gone before the device is. */
    public static synchronized void beforeClose(VulkanDevice device, Runnable cleanUp) {
       BEFORE_CLOSE.computeIfAbsent(device, d -> new ArrayList<>()).add(cleanUp);
@@ -74,6 +96,10 @@ public final class VulkanAccess {
       VulkanDevice device = device();
       if (device != null) {
          beforeClose(device, cleanUp);
+      } else if (MetalAccess.isOn()) {
+         synchronized (VulkanAccess.class) {
+            BEFORE_METAL_CLOSES.add(cleanUp);
+         }
       }
    }
 
@@ -90,6 +116,13 @@ public final class VulkanAccess {
       }
    }
 
+   /** The same for Metal. */
+   public static synchronized void closing() {
+      List<Runnable> all = List.copyOf(BEFORE_METAL_CLOSES);
+      BEFORE_METAL_CLOSES.clear();
+      all.forEach(Runnable::run);
+   }
+
    public static boolean isAvailable() {
       return device() != null;
    }
@@ -97,7 +130,7 @@ public final class VulkanAccess {
    public static long deviceLocalMemoryMB() {
       VulkanDevice dev = device();
       if (dev == null) {
-         return -1L;
+         return MetalAccess.isOn() ? MetalAccess.memoryMB() : -1L;
       }
 
       if (dev == cachedMemoryDevice && cachedDeviceLocalMB >= 0L) {
@@ -143,7 +176,7 @@ public final class VulkanAccess {
    public static long freeMemoryMB() {
       VulkanDevice device = device();
       if (device == null) {
-         return -1L;
+         return MetalAccess.isOn() ? MetalAccess.freeMemoryMB() : -1L;
       }
 
       VkPhysicalDevice card = device.vkDevice().getPhysicalDevice();

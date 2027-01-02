@@ -139,7 +139,7 @@ public final class DistantLand {
    private final LandWorkers workers;
    private final @Nullable CompletableFuture<@Nullable LandPrograms> programs;
    private @Nullable LandCard card;
-   private @Nullable DistantGpuCuller gpuCuller;
+   private @Nullable LandCuller gpuCuller;
    private long chosenVersion;
    private int maxChosenQuads;
    private final LandMemory memory = new LandMemory(
@@ -258,7 +258,7 @@ public final class DistantLand {
       this.store = seed == null ? null : PieceStore.open(folder, seed.level(), known, this.paints);
       this.workers.useStore(this.store);
       this.programs = seed == null ? null : seed.programs();
-      this.gpuCuller = DistantGpuCuller.tryCreate();
+      this.gpuCuller = LandCuller.tryCreate();
    }
 
    public static boolean isShown() {

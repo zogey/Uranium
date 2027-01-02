@@ -15,6 +15,6 @@ abstract class PersistentlyMappedMixin {
       index = 1
    )
    private int uranium$inTheComputer(int usage) {
-      return VulkanAccess.device() != null ? usage | GpuBuffer.USAGE_HINT_CLIENT_STORAGE : usage;
+      return VulkanAccess.isModern() ? usage | GpuBuffer.USAGE_HINT_CLIENT_STORAGE : usage;
    }
 }

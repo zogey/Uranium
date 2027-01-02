@@ -51,6 +51,8 @@
 	"uranium.video.style.minecraft": "Minecraft",
 	"uranium.video.sodium": "More Sodium Options",
 	"uranium.details": "Advanced",
+	"uranium.metal.mods": "These mods need Vulkan",
+	"uranium.metal.mods.text": "%s. The game runs on Metal, so they may not work.",
 	"uranium.quality.distant": "Distant Land",
 	"uranium.quality.distant.opengl": "Needs Vulkan. Choose Default or Prefer Vulkan under Graphics API in the video settings, then restart the game.",
 	"uranium.quality.distant.no_vulkan": "Needs Vulkan, but it didn't start on this computer. A newer graphics driver may help.",

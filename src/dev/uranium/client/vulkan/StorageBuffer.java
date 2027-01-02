@@ -1,9 +1,13 @@
 package dev.uranium.client.vulkan;
 
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.backend.vulkan.Destroyable;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import dev.uranium.client.metal.MetalAccess;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -13,16 +17,28 @@ import org.lwjgl.vulkan.VkBufferCreateInfo;
 
 public final class StorageBuffer implements AutoCloseable {
    public static final int DEFAULT_USAGE = 291;
-   private final VulkanDevice device;
+   private static final int FOR_METAL = GpuBuffer.USAGE_COPY_DST | GpuBuffer.USAGE_COPY_SRC | GpuBuffer.USAGE_INDEX | GpuBuffer.USAGE_INDIRECT_PARAMETERS;
+   /** Null on Metal. */
+   private final @Nullable VulkanDevice device;
    private final long vkBuffer;
    private final long allocation;
    private final long size;
    private final long mappedAddress;
+   private final @Nullable GpuBuffer metal;
    private boolean closed;
 
-   private StorageBuffer(VulkanDevice device, long size, int usage, boolean hostVisible, boolean readback, String label) {
+   private StorageBuffer(@Nullable VulkanDevice device, long size, int usage, boolean hostVisible, boolean readback, String label) {
       this.device = device;
       this.size = Math.max(16L, size);
+      if (device == null) {
+         this.metal = MetalAccess.buffer(label, FOR_METAL, this.size);
+         this.mappedAddress = MetalAccess.address(this.metal);
+         this.vkBuffer = 0L;
+         this.allocation = 0L;
+         return;
+      }
+
+      this.metal = null;
       MemoryStack stack = MemoryStack.stackPush();
 
       try {
@@ -72,21 +88,26 @@ public final class StorageBuffer implements AutoCloseable {
       }
    }
 
-   public static StorageBuffer deviceLocal(VulkanDevice device, long size, String label) {
+   public static StorageBuffer deviceLocal(@Nullable VulkanDevice device, long size, String label) {
       return new StorageBuffer(device, size, 291, false, false, label);
    }
 
    /** Also an index buffer. */
-   public static StorageBuffer indices(VulkanDevice device, long size, String label) {
+   public static StorageBuffer indices(@Nullable VulkanDevice device, long size, String label) {
       return new StorageBuffer(device, size, 291 | 64, false, false, label);
    }
 
-   public static StorageBuffer hostVisible(VulkanDevice device, long size, String label) {
+   public static StorageBuffer hostVisible(@Nullable VulkanDevice device, long size, String label) {
       return new StorageBuffer(device, size, 291, true, false, label);
    }
 
-   public static StorageBuffer hostReadback(VulkanDevice device, long size, String label) {
+   public static StorageBuffer hostReadback(@Nullable VulkanDevice device, long size, String label) {
       return new StorageBuffer(device, size, 291, true, true, label);
+   }
+
+   /** Only on Metal, where {@link #vkBuffer} is 0. */
+   public GpuBuffer metal() {
+      return Objects.requireNonNull(this.metal);
    }
 
    public long vkBuffer() {
@@ -121,6 +142,11 @@ public final class StorageBuffer implements AutoCloseable {
    public void close() {
       if (!this.closed) {
          this.closed = true;
+         if (this.metal != null) {
+            this.metal.close();
+            return;
+         }
+
          long vma = this.device.vma();
          long buf = this.vkBuffer;
          long alloc = this.allocation;

@@ -1,7 +1,6 @@
 package dev.uranium.client.sky;
 
 import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.backend.vulkan.VulkanRenderPass;
 import com.mojang.renderpearl.frontend.FrontendRenderPass;
 import dev.uranium.client.vulkan.VulkanAccess;
 import net.minecraft.client.Minecraft;
@@ -69,13 +68,13 @@ public final class VeilArea {
    /** Lays the veil only over what was drawn. False: the game's way. */
    public static boolean draw(RenderPass pass, Vector4f fog, Runnable veil) {
       // Something else than the sun and the moon was placed, or somebody calls this alone.
-      if (whole || seen != BODIES || fog.w != 1.0F || !(pass instanceof FrontendRenderPass frontend) || !(frontend.backend instanceof VulkanRenderPass card)
+      if (whole || seen != BODIES || fog.w != 1.0F || !(pass instanceof FrontendRenderPass frontend) || !VulkanAccess.isModern()
          || !VulkanAccess.hasLevelProjection() || !hasOwnShaders()) {
          return false;
       }
 
-      int width = card.outputWidth;
-      int height = card.outputHeight;
+      int width = frontend.attachmentTextureViews.getFirst().getWidth(0);
+      int height = frontend.attachmentTextureViews.getFirst().getHeight(0);
       VulkanAccess.levelProjection(WHOLE.identity(), WHOLE);
       int first = box(WHOLE, SEEN[0], width, height, BOXES[0]);
       int second = box(WHOLE, SEEN[1], width, height, BOXES[1]);

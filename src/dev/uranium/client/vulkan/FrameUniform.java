@@ -2,7 +2,6 @@ package dev.uranium.client.vulkan;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import java.nio.ByteBuffer;
 import org.jspecify.annotations.Nullable;
 
@@ -24,13 +23,8 @@ public final class FrameUniform implements AutoCloseable {
 
    /** Nothing if this is the second time in one submit: then the buffers would come round too early, and the game's own way has to do it. */
    public @Nullable GpuBuffer write(ByteBuffer data) {
-      VulkanDevice device = VulkanAccess.device();
-      if (device == null) {
-         return null;
-      }
-
-      long submit = device.createCommandEncoder().currentSubmitIndex;
-      if (submit == this.writtenIn) {
+      long submit = VulkanAccess.submitIndex();
+      if (submit < 0L || submit == this.writtenIn) {
          return null;
       }
 

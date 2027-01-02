@@ -37,7 +37,7 @@ import org.lwjgl.vulkan.VkBufferCopy;
 import org.lwjgl.vulkan.VkWriteDescriptorSet;
 import org.lwjgl.vulkan.VkWriteDescriptorSet.Buffer;
 
-final class DistantGpuCuller implements AutoCloseable {
+final class DistantGpuCuller implements LandCuller {
    private static final int RING_SLOTS = 4;
    private static final int FRAME_STRIDE = 512;
    private static final int REAL_BYTES = 65536;
@@ -258,7 +258,8 @@ final class DistantGpuCuller implements AutoCloseable {
       }
    }
 
-   void prepareFrame(
+   @Override
+   public void prepareFrame(
       List<LandPiece> chosen,
       List<LandPiece> leaving,
       LandOrder order,
@@ -537,7 +538,7 @@ final class DistantGpuCuller implements AutoCloseable {
    }
 
    private void drawList(
-      RenderPass pass, IndirectCountPass vkPass, @Nullable ImprovedFogTextures fog, DistantGpuCuller.PipelineBinder binder, GpuTextureView depthView, int width, int height
+      RenderPass pass, IndirectCountPass vkPass, @Nullable ImprovedFogTextures fog, LandCuller.PipelineBinder binder, GpuTextureView depthView, int width, int height
    ) {
       int slot = Math.floorMod(this.frameIndex, 4);
       long set = this.phase1Sets[slot * 2 + (this.aIsPrev ? 1 : 0)];
@@ -721,27 +722,30 @@ final class DistantGpuCuller implements AutoCloseable {
          // The place all numbers count from belongs to the order, which never changes without a new version.
          this.uploadOriginX = order.originX();
          this.uploadOriginZ = order.originZ();
-         int ordered = count - leaving.size();
-         IntBuffer rows = MemoryUtil.memIntBuffer(this.pieceBuffers[slot].address(), count * LandOrder.ROW);
-         rows.put(0, order.table(), 0, ordered * LandOrder.ROW);
-         if (isChanging) {
-            for (int i = 0; i < ordered; i++) {
-               if (chosen.get(order.piece[i]).isChanging) {
-                  int at = i * LandOrder.ROW + 7;
-                  rows.put(at, order.table()[at] | LandOrder.CHANGING);
-               }
-            }
+         writePieces(this.pieceBuffers[slot].address(), chosen, leaving, order, count, isChanging);
+         this.pieceBufferVersions[slot] = piecesVersion;
+      }
+   }
 
-            int[] row = new int[LandOrder.ROW];
-
-            for (int i = 0; i < leaving.size(); i++) {
-               order.write(leaving.get(i), row, 0);
-               row[7] |= leaving.get(i).isChanging ? LandOrder.CHANGING : 0;
-               rows.put((ordered + i) * LandOrder.ROW, row);
+   static void writePieces(long address, List<LandPiece> chosen, List<LandPiece> leaving, LandOrder order, int count, boolean isChanging) {
+      int ordered = count - leaving.size();
+      IntBuffer rows = MemoryUtil.memIntBuffer(address, count * LandOrder.ROW);
+      rows.put(0, order.table(), 0, ordered * LandOrder.ROW);
+      if (isChanging) {
+         for (int i = 0; i < ordered; i++) {
+            if (chosen.get(order.piece[i]).isChanging) {
+               int at = i * LandOrder.ROW + 7;
+               rows.put(at, order.table()[at] | LandOrder.CHANGING);
             }
          }
 
-         this.pieceBufferVersions[slot] = piecesVersion;
+         int[] row = new int[LandOrder.ROW];
+
+         for (int i = 0; i < leaving.size(); i++) {
+            order.write(leaving.get(i), row, 0);
+            row[7] |= leaving.get(i).isChanging ? LandOrder.CHANGING : 0;
+            rows.put((ordered + i) * LandOrder.ROW, row);
+         }
       }
    }
 
@@ -779,12 +783,14 @@ final class DistantGpuCuller implements AutoCloseable {
       out.putFloat(offset + 12, d * inv);
    }
 
-   void skipFrame() {
+   @Override
+   public void skipFrame() {
       this.preparedThisFrame = false;
       this.pieceCount = 0;
    }
 
-   void draw(RenderPass pass, @Nullable ImprovedFogTextures fog, DistantGpuCuller.PipelineBinder binder) {
+   @Override
+   public void draw(RenderPass pass, @Nullable ImprovedFogTextures fog, LandCuller.PipelineBinder binder) {
       if (this.preparedThisFrame && this.pieceCount != 0) {
          this.preparedThisFrame = false;
          IndirectCountPass vkPass = (IndirectCountPass)pass;
@@ -871,7 +877,7 @@ final class DistantGpuCuller implements AutoCloseable {
    }
 
    private void drawBucket(
-      RenderPass pass, IndirectCountPass vkPass, @Nullable ImprovedFogTextures fog, DistantGpuCuller.PipelineBinder binder, LandPipelines.Kind kind, int bucket
+      RenderPass pass, IndirectCountPass vkPass, @Nullable ImprovedFogTextures fog, LandCuller.PipelineBinder binder, LandPipelines.Kind kind, int bucket
    ) {
       int cap = this.bucketCaps[bucket];
       if (cap > 0 && binder.bind(pass, fog, kind)) {
@@ -883,7 +889,7 @@ final class DistantGpuCuller implements AutoCloseable {
       RenderPass pass,
       IndirectCountPass vkPass,
       @Nullable ImprovedFogTextures fog,
-      DistantGpuCuller.PipelineBinder binder,
+      LandCuller.PipelineBinder binder,
       LandPipelines.Kind kind,
       int firstBucket,
       int count
@@ -919,7 +925,8 @@ final class DistantGpuCuller implements AutoCloseable {
       }
    }
 
-   void invalidateHistory() {
+   @Override
+   public void invalidateHistory() {
       this.hasPrevFrame = false;
       if (this.hiZA != null) {
          this.hiZA.invalidate();
@@ -931,11 +938,13 @@ final class DistantGpuCuller implements AutoCloseable {
    }
 
    /** Rectangles in the picture some frames ago. The card only counts them while the numbers are shown. */
-   int quads() {
+   @Override
+   public int quads() {
       return this.listed ? this.list.quads() : this.hasStats ? this.lastStats[24] : 0;
    }
 
-   String report() {
+   @Override
+   public String report() {
       if (this.listed) {
          return this.list.report();
       }
@@ -1022,8 +1031,4 @@ final class DistantGpuCuller implements AutoCloseable {
       }
    }
 
-   @FunctionalInterface
-   interface PipelineBinder {
-      boolean bind(RenderPass var1, @Nullable ImprovedFogTextures var2, LandPipelines.Kind var3);
-   }
 }
