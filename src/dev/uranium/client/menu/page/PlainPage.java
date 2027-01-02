@@ -126,6 +126,9 @@ public final class PlainPage extends PreviewedScreen {
       private Row(Slider slider) {
          super(0, 0, 150, 20, message(slider), slider.fraction());
          this.slider = slider;
+         if (!slider.tip().isEmpty()) {
+            this.setTooltip(Tooltip.create(Component.literal(slider.tip())));
+         }
       }
 
       @Override
