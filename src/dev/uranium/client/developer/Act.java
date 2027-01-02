@@ -196,8 +196,12 @@ public enum Act {
    abstract void add(List<Step> var1, Stage var2);
 
    public static void play(List<Act> acts, Runnable finished) {
-      List<Step> steps = new ArrayList<>(TestWorld.open());
+      List<Step> steps = new ArrayList<>(TestWorld.open(acts.contains(Act.NEW_LAND)));
       Stage stage = new Stage();
+      // A fresh world would otherwise wait on its loading screen for land that the test then turns off.
+      if (acts.contains(Act.NEW_LAND)) {
+         steps.add(0, Step.run(() -> stage.land(false, stage.range())));
+      }
       steps.add(Director.act());
       steps.add(Step.run(() -> {
          stage.set();
@@ -218,7 +222,7 @@ public enum Act {
    }
 
    public static void visit(TestScene scene) {
-      List<Step> steps = new ArrayList<>(TestWorld.open());
+      List<Step> steps = new ArrayList<>(TestWorld.open(false));
       steps.addAll(TestWorld.visit(scene));
       Director.play(steps, null);
    }

@@ -32,11 +32,12 @@ final class ActsPage extends Page {
    @Override
    protected Arrangement content() {
       List<Act> acts = Arrays.stream(Act.values()).filter(actx -> actx.isShow() == this.shows).toList();
+      List<Act> all = acts.stream().filter(act -> act != Act.NEW_LAND).toList();
       List<Widget> rows = new ArrayList<>();
       rows.add(
          this.shows
-            ? Make.link("uranium.shows.all", "uranium.shows.all", () -> DeveloperPage.play(this, acts))
-            : Make.link("uranium.tests.all", "uranium.tests.all", () -> DeveloperPage.play(this, acts))
+            ? Make.link("uranium.shows.all", "uranium.shows.all", () -> DeveloperPage.play(this, all))
+            : Make.link("uranium.tests.all", "uranium.tests.all", () -> DeveloperPage.play(this, all))
       );
 
       for (Act act : acts) {

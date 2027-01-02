@@ -22,12 +22,15 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 public final class TestWorld {
    private static final String NAME = "Uranium Test World";
    private static final String MARK = "uranium-test-world.txt";
+   private static final String NEW_LAND_NAME = "Uranium New Land World";
+   private static final String NEW_LAND_MARK = "uranium-new-land-world.txt";
    private static final long SEED = 92235L;
    private static final double LONGEST_LOADING = 180.0;
    private static final double SECONDS_TO_BUILD = 1.0;
@@ -43,9 +46,10 @@ public final class TestWorld {
    /** The mark alone proves nothing: an older version could leave it in a world of the player. */
    static boolean isOwn(IntegratedServer server) {
       Path folder = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
-      return folder.getFileName().toString().matches("Uranium Test World( \\d+)?")
-         && Files.exists(folder.resolve("uranium-test-world.txt"))
-         && server.getWorldGenSettings().options().seed() == 92235L;
+      String name = folder.getFileName().toString();
+      boolean test = name.matches("Uranium Test World( \\d+)?") && Files.exists(folder.resolve(MARK));
+      boolean newLand = name.equals(NEW_LAND_NAME) && Files.exists(folder.resolve(NEW_LAND_MARK));
+      return (test || newLand) && server.getWorldGenSettings().options().seed() == SEED;
    }
 
    static boolean isReady() {
@@ -57,8 +61,8 @@ public final class TestWorld {
          && minecraft.getSingleplayerServer() != null;
    }
 
-   static List<Step> open() {
-      if (isOpen()) {
+   static List<Step> open(boolean fresh) {
+      if (isOpen() && !fresh) {
          return List.of(Step.run(() -> Minecraft.getInstance().gui.setScreen(null)), Director.enter(), rules());
       }
 
@@ -69,7 +73,7 @@ public final class TestWorld {
          steps.add(Step.require(180.0, () -> minecraft.level == null && minecraft.getSingleplayerServer() == null && minecraft.gui.screen() != null));
       }
 
-      steps.add(Step.run(() -> minecraft.schedule(TestWorld::load)));
+      steps.add(Step.run(() -> minecraft.schedule(fresh ? TestWorld::loadNewLand : TestWorld::load)));
       steps.add(Step.require(180.0, () -> {
          if ((minecraft.level != null || minecraft.getSingleplayerServer() != null) && !isOpen()) {
             Director.stop();
@@ -99,30 +103,52 @@ public final class TestWorld {
    private static void load() {
       Minecraft minecraft = Minecraft.getInstance();
       Path saves = minecraft.getLevelSource().getBaseDir();
-      String name = "Uranium Test World";
+      String name = NAME;
 
       for (int i = 2; Files.exists(saves.resolve(name)); i++) {
-         if (Files.exists(saves.resolve(name).resolve("uranium-test-world.txt")) && Files.exists(saves.resolve(name).resolve("level.dat"))) {
-            minecraft.createWorldOpenFlows().openWorld(name, () -> {
-               Director.stop();
-               minecraft.gui.setScreen(new TitleScreen());
-            });
+         if (Files.exists(saves.resolve(name).resolve(MARK)) && Files.exists(saves.resolve(name).resolve("level.dat"))) {
+            minecraft.createWorldOpenFlows().openWorld(name, TestWorld::giveUp);
             return;
          }
 
          name = "Uranium Test World " + i;
       }
 
+      create(name, MARK, "Uranium's developer menu has made this world and uses it for its scenes. It can be deleted at any time.\n");
+   }
+
+   private static void loadNewLand() {
+      Minecraft minecraft = Minecraft.getInstance();
+      Path world = minecraft.getLevelSource().getBaseDir().resolve(NEW_LAND_NAME);
+      if (Files.exists(world)) {
+         // Without our mark it may be a world of the player: leave it alone.
+         if (!Files.exists(world.resolve(NEW_LAND_MARK))) {
+            Uranium.LOGGER.error("{} has no mark of the test, so it is not deleted", NEW_LAND_NAME);
+            giveUp();
+            return;
+         }
+
+         try (LevelStorageSource.LevelStorageAccess access = minecraft.getLevelSource().createAccess(NEW_LAND_NAME)) {
+            access.deleteLevel();
+         } catch (IOException e) {
+            Uranium.LOGGER.error("Could not delete the world for new land", e);
+            giveUp();
+            return;
+         }
+      }
+
+      create(NEW_LAND_NAME, NEW_LAND_MARK, "Uranium's test into new land deletes this world every time it runs. Don't play in it.\n");
+   }
+
+   private static void create(String name, String mark, String text) {
+      Minecraft minecraft = Minecraft.getInstance();
+      Path world = minecraft.getLevelSource().getBaseDir().resolve(name);
       try {
-         Files.createDirectories(saves.resolve(name));
-         Files.writeString(
-            saves.resolve(name).resolve("uranium-test-world.txt"),
-            "Uranium's developer menu has made this world and uses it for its scenes. It can be deleted at any time.\n"
-         );
+         Files.createDirectories(world);
+         Files.writeString(world.resolve(mark), text);
       } catch (IOException e) {
          Uranium.LOGGER.error("Could not mark the test world", e);
-         Director.stop();
-         minecraft.gui.setScreen(new TitleScreen());
+         giveUp();
          return;
       }
 
@@ -130,12 +156,17 @@ public final class TestWorld {
          .createFreshLevel(
             name,
             new LevelSettings(
-               "Uranium Test World", GameType.CREATIVE, new DifficultySettings(Difficulty.PEACEFUL, false, false), true, WorldDataConfiguration.DEFAULT
+               name, GameType.CREATIVE, new DifficultySettings(Difficulty.PEACEFUL, false, false), true, WorldDataConfiguration.DEFAULT
             ),
-            new WorldOptions(92235L, true, false),
+            new WorldOptions(SEED, true, false),
             WorldPresets::createNormalWorldDimensions,
             new TitleScreen()
          );
+   }
+
+   private static void giveUp() {
+      Director.stop();
+      Minecraft.getInstance().gui.setScreen(new TitleScreen());
    }
 
    private static boolean isLoaded(ClientLevel level, BlockPos place) {
