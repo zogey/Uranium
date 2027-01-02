@@ -30,6 +30,11 @@ final class StoredPiece {
       return !f.quick() && !f.lacksBuilding() && !f.withoutTrees() && !f.planted() && !f.hung() && !f.quads().hasShapes();
    }
 
+   /** isShaped: asked for with real shapes. One that has them in the simple form would be asked for again at once, and read again, without end. */
+   static boolean fits(LandWorkers.Finished f, boolean isShaped) {
+      return !isShaped || !f.quads().isPlain();
+   }
+
    static byte @Nullable [] bytes(LandWorkers.Finished f, LandPaints paints) {
       LandQuads shape = f.quads();
       int count = shape.count();

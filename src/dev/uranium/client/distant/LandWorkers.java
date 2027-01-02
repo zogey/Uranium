@@ -154,7 +154,7 @@ final class LandWorkers {
    private boolean isStored(LandTile tile, long key, long version) {
       PieceStore store = this.store;
       LandWorkers.Finished finished = store == null || tile.withoutTrees || tile.planted || tile.hung ? null : store.read(key, tile.isAlone, exactMask(tile, tile.isAlone), version);
-      if (finished == null) {
+      if (finished == null || !StoredPiece.fits(finished, tile.isShaped())) {
          return false;
       }
 
