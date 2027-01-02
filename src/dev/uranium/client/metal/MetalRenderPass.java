@@ -10,9 +10,12 @@ import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
 import com.mojang.renderpearl.backend.api.RenderPassBackend;
 import com.mojang.renderpearl.util.TextureViewAndSampler;
+import dev.uranium.client.texture.MovingState;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
@@ -416,6 +419,33 @@ final class MetalRenderPass implements RenderPassBackend {
       }
 
       this.changed = -1L;
+   }
+
+   /** The pipeline has these uniforms and no others, MovingTextures has looked. */
+   void drawMoving(MovingState state, int frame, GpuBufferSlice place, GpuSampler sampler, int corners, int firstCorner) {
+      for (MetalShaders.Place uniform : this.pipeline.places()) {
+         boolean isBuffer = uniform.uniform().type() == UniformType.UNIFORM_BUFFER;
+         long what = isBuffer
+            ? ((MetalGpuBuffer)place.buffer()).handle()
+            : ((MetalGpuTextureView)state.uranium$picture(frame, uniform.uniform().name().equals("NextSprite"))).handle();
+
+         for (int stage = 0; stage < STAGES; stage++) {
+            if (!(stage == VERTEX ? uniform.inVertex() : uniform.inFragment())) {
+               continue;
+            }
+
+            if (isBuffer) {
+               this.bindBuffer(stage, uniform.buffer(), what, place.offset());
+            } else {
+               this.bindTexture(stage, uniform.texture(), what);
+               this.bindSampler(stage, uniform.sampler(), ((MetalGpuSampler)sampler).handle());
+            }
+         }
+      }
+
+      // Bound past the list of uniforms, so whoever draws next in the usual way has to bind all of them.
+      this.changed = -1L;
+      this.send(corners, 1, firstCorner, 0);
    }
 
    /** Draws without color and depth, see MetalBoxPipeline. Whoever draws next sets its pipeline again. */

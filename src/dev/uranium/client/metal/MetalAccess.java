@@ -5,8 +5,10 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import com.mojang.renderpearl.frontend.FrontendRenderPass;
+import dev.uranium.client.texture.MovingState;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
@@ -42,6 +44,11 @@ public final class MetalAccess {
    /** Everything that is drawn from here on lies between 0 and this depth. 1 is the usual. */
    public static void depthRange(RenderPass pass, float end) {
       ((MetalRenderPass)((FrontendRenderPass)pass).backend).setDepthRange(end);
+   }
+
+   /** One moving texture with the pipeline that is bound, see MovingTextures. */
+   public static void drawMoving(RenderPass pass, MovingState state, int frame, GpuBufferSlice place, GpuSampler sampler, int corners, int firstCorner) {
+      ((MetalRenderPass)((FrontendRenderPass)pass).backend).drawMoving(state, frame, place, sampler, corners, firstCorner);
    }
 
    /** Counts the frames that were handed to the card. */

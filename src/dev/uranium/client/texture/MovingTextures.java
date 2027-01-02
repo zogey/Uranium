@@ -7,12 +7,14 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPass;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
 import com.mojang.renderpearl.frontend.FrontendRenderPass;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
+import dev.uranium.client.metal.MetalAccess;
 import dev.uranium.client.timer.PassTimers;
 import dev.uranium.client.vulkan.VulkanAccess;
 import java.nio.LongBuffer;
@@ -43,7 +45,8 @@ public final class MovingTextures implements AutoCloseable {
    private static final int CORNERS = 6;
    /** Tests switch it off to get the game's own way. */
    static boolean on = true;
-   private final VulkanDevice device;
+   /** Null on Metal. There are no sets there, so every texture is bound for its draw, but without the detour over the game's own interfaces. */
+   private final @Nullable VulkanDevice device;
    private final List<Long> pools = new ArrayList<>();
    private int left;
    /** The sets belong to this. They are only good for the pipelines they were made for. */
@@ -54,16 +57,16 @@ public final class MovingTextures implements AutoCloseable {
    private final long sampler;
    private final @Nullable TexturesAhead ahead;
 
-   private MovingTextures(VulkanDevice device) {
+   private MovingTextures(@Nullable VulkanDevice device) {
       this.device = device;
-      this.ahead = TexturesAhead.on ? new TexturesAhead(device, this) : null;
-      this.sampler = VulkanAccess.vkSampler(RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST, true));
+      this.ahead = device != null && TexturesAhead.on ? new TexturesAhead(device, this) : null;
+      this.sampler = device == null ? 0L : VulkanAccess.vkSampler(RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST, true));
    }
 
    /** Null on OpenGL, which has no descriptor sets. */
    public static @Nullable MovingTextures create() {
       VulkanDevice device = VulkanAccess.device();
-      return on && device != null ? new MovingTextures(device) : null;
+      return on && VulkanAccess.isModern() ? new MovingTextures(device) : null;
    }
 
    /** The whole of TextureAtlas.cycleAnimationFrames, without the game's own counting. False: nothing was done. */
@@ -95,7 +98,10 @@ public final class MovingTextures implements AutoCloseable {
          return false;
       }
 
-      this.keepSetsFor(vulkan(blit), vulkan(blend));
+      if (this.device != null) {
+         this.keepSetsFor(vulkan(blit), vulkan(blend));
+      }
+
       if (this.ahead != null) {
          this.ahead.pipelines(blit, blend);
       }
@@ -120,10 +126,28 @@ public final class MovingTextures implements AutoCloseable {
             if (pass instanceof FrontendRenderPass frontend && frontend.backend instanceof VulkanRenderPass vulkan) {
                this.draw(pass, vulkan.commandBuffer(), this.now.blits, blit, level, levels.length);
                this.draw(pass, vulkan.commandBuffer(), this.now.blends, blend, level, levels.length);
+            } else if (this.device == null) {
+               this.drawWithMetal(pass, this.now.blits, blit, level);
+               this.drawWithMetal(pass, this.now.blends, blend, level);
             } else {
                this.drawLikeTheGame(pass, level);
             }
          }
+      }
+   }
+
+   private void drawWithMetal(RenderPass pass, Draws.Kind draws, CompiledRenderPipeline pipeline, int level) {
+      if (draws.states.isEmpty()) {
+         return;
+      }
+
+      pass.setPipeline(pipeline);
+      GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST, true);
+
+      for (int i = 0; i < draws.states.size(); i++) {
+         SpriteContents.AnimationState state = draws.states.get(i);
+         long step = draws.steps.getLong(i);
+         MetalAccess.drawMoving(pass, (MovingState)state, (int)(step >> 32), state.getDrawUbo(level), sampler, CORNERS, (int)step << 3);
       }
    }
 
@@ -187,11 +211,11 @@ public final class MovingTextures implements AutoCloseable {
       return this.blit != null && this.blend != null;
    }
 
-   /** Null: not on Vulkan, or a resource pack's shader reads something that can change. */
+   /** Null: on OpenGL, or a resource pack's shader reads something that can change. */
    private static @Nullable CompiledRenderPipeline pipeline(RenderPipeline pipeline) {
       CompiledRenderPipeline compiled = compiled(pipeline);
-      if (compiled instanceof FrontendRenderPipeline frontend && frontend.backendRenderPipeline() instanceof VulkanRenderPipeline vulkan) {
-         return vulkan.uniforms().stream().allMatch(MovingTextures::staysTheSame) ? compiled : null;
+      if (compiled instanceof FrontendRenderPipeline frontend && VulkanAccess.isModern()) {
+         return frontend.uniforms().stream().allMatch(MovingTextures::staysTheSame) ? compiled : null;
       } else {
          return null;
       }
