@@ -912,6 +912,13 @@ public final class Modules {
          "Buildings look more like the real ones. Real chunks and what the game makes later stay as they are."
       );
       add(
+         "distant.building_ground",
+         "uranium.optimizations.building_ground",
+         "uranium.optimizations.building_ground.tip",
+         "Each block gets the same adjustments in the same order. Only the ground for exact distant buildings is asked for a cell at a time.",
+         "c2me"
+      );
+      add(
          "distant.end_cities",
          "Distant land, cities of the End",
          "Cities of the End can be seen one level further away, for example from the main island, and they come together with the land around them.",
