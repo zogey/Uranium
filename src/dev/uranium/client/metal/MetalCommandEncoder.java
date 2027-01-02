@@ -258,6 +258,8 @@ final class MetalCommandEncoder implements CommandEncoderBackend {
          throw new IllegalStateException("Cannot submit while inside RenderPass");
       }
 
+      // A frame that isn't shown, in a minimized window, has nothing behind its last pass that would end it.
+      this.endOpen();
       this.endBlit();
       this.memory.endSubmit();
       Objc.send(this.commands(), SIGNAL, this.event, this.submit);
